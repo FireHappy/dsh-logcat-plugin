@@ -6,9 +6,7 @@
 
 ### Added
 
-- 「重连 adb logcat」按钮（设备下拉旁）：网络调试设备会先 `adb connect` 拉回，再重启日志核（`--since` 续读，不重复灌历史）；USB 设备只重启日志流。
-- 新宿主路由 `POST /remote/logcat/reconnect`（`{serial?}` → `{ok, connected, restarted}`），缺省对全部活动流重连。
-- 「重置 logcat」按钮（对齐 Android Studio 的 Restart logcat）：清空面板与宿主尾缓冲，重启核并从设备缓冲从头重读（不带 `--since`）；`POST /remote/logcat/reset` → `{ok, reset}`。与「重连」的区别：重连保留已有行只续读，重置是清空后重新拉一遍。
+- 「重置 logcat」按钮（对齐 Android Studio 的 Restart logcat）：日志操作行最右；网络设备先 `adb connect` 拉回，再清空面板与宿主尾缓冲、重启核并从设备缓冲从头重读（不带 `--since`）；`POST /remote/logcat/reset` → `{ok, connected, reset}`。
 
 ### Fixed
 
