@@ -10,16 +10,31 @@
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "src", "crates", "cordis.patch.yml", "README.md", "NOTICE"],
+  "files": [
+    "lib",
+    "src",
+    "crates",
+    "cordis.patch.yml",
+    "README.md",
+    "NOTICE"
+  ],
   "scripts": {
     "build:core": "cargo build --release --manifest-path crates/logcat-core/Cargo.toml",
     "test": "node --test \"test/*.test.js\""
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
-      "inject": ["@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-slots"],
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ],
       "platform": "web"
     }
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
   }
 }
