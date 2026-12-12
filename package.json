@@ -1,0 +1,25 @@
+{
+  "name": "dsh-logcat-plugin",
+  "version": "0.1.0",
+  "description": "DSH 插件：Android Logcat 面板（Rust 日志核 + WebView 面板）",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "src", "crates", "cordis.patch.yml", "README.md", "NOTICE"],
+  "scripts": {
+    "build:core": "cargo build --release --manifest-path crates/logcat-core/Cargo.toml",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "inject": ["@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-slots"],
+      "platform": "web"
+    }
+  }
+}

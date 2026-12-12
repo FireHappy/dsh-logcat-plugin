@@ -1,0 +1,7 @@
+# dsh-logcat-plugin bundle patch
+#
+# 被 `dsh.profile.bundles` 引用：profile 启动时把本行并入插件栈，
+# 加载 lib/index.js（宿主：设备列表 + WS 日志转发）与 lib/client.js（Logcat 面板）。
+- insert:
+    - id: dsh-logcat
+      name: 'dsh-logcat-plugin'

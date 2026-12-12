@@ -1,0 +1,10 @@
+This project includes code derived from OpenIDEA (https://github.com/l0ng-ai/openidea),
+Copyright the OpenIDEA contributors, licensed under the Apache License, Version 2.0.
+
+Derived files:
+  src/features/logcat/query.ts
+  src/features/logcat/lines.ts
+  src/features/logcat/model.ts
+  src/features/logcat/history.ts
+
+The rest of this repository is MIT licensed, see LICENSE.
