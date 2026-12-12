@@ -22,11 +22,107 @@
 //! - 续行（无 threadtime 前缀的堆栈行）并入上一条 `msg`，保证「一行 = 一条日志」。
 
 use std::io::{self, BufRead, BufReader, Write};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::time::Duration;
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
 
 /// 当前契约版本里唯一的 streamId（宿主 M1 单流）。
 const STREAM_ID: &str = "s1";
+
+/// 当前 adb 子进程 pid：核被信号终止时先杀掉它，避免留下孤儿 `adb logcat`
+/// （孤儿会持续占用设备端的日志读取器，累积后新连接收不到数据——这是面板
+/// 「一直断」的根因）。
+static ADB_PID: AtomicI32 = AtomicI32::new(0);
+
+const SIGKILL: i32 = 9;
+const SIGHUP: i32 = 1;
+const SIGINT: i32 = 2;
+const SIGTERM: i32 = 15;
+
+extern "C" {
+    fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
+    fn kill(pid: i32, sig: i32) -> i32;
+    fn _exit(status: i32) -> !;
+}
+
+/// 信号处理：只做 async-signal-safe 的 kill + _exit，绝不回到主循环。
+extern "C" fn handle_termination(_signal: i32) {
+    let pid = ADB_PID.load(Ordering::SeqCst);
+    if pid > 0 {
+        unsafe {
+            kill(pid, SIGKILL);
+        }
+    }
+    unsafe {
+        _exit(0);
+    }
+}
+
+/// 安装终止信号处理（只在 stream 子命令里调用）。
+fn install_signal_handlers() {
+    unsafe {
+        signal(SIGTERM, handle_termination);
+        signal(SIGINT, handle_termination);
+        signal(SIGHUP, handle_termination);
+    }
+}
+
+/// pid → 进程名（应用包名/进程名）映射，后台每 10 秒刷新一次。
+type ProcessMap = Arc<Mutex<HashMap<u32, String>>>;
+
+fn refresh_process_map(serial: &str, map: &ProcessMap) {
+    // 新设备支持 `ps -A -o PID,NAME`；旧设备回退到默认 `ps` 输出。
+    let mut next: HashMap<u32, String> = HashMap::new();
+    if let Ok(output) = Command::new("adb")
+        .args(["-s", serial, "shell", "ps", "-A", "-o", "PID,NAME"])
+        .output()
+    {
+        if output.status.success() {
+            for line in String::from_utf8_lossy(&output.stdout).lines().skip(1) {
+                let mut fields = line.split_whitespace();
+                if let (Some(pid), Some(name)) = (fields.next(), fields.next()) {
+                    if let Ok(pid) = pid.parse::<u32>() {
+                        next.insert(pid, name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if next.is_empty() {
+        if let Ok(output) = Command::new("adb").args(["-s", serial, "shell", "ps"]).output() {
+            if output.status.success() {
+                for line in String::from_utf8_lossy(&output.stdout).lines().skip(1) {
+                    let fields: Vec<&str> = line.split_whitespace().collect();
+                    if fields.len() >= 2 {
+                        if let (Ok(pid), Some(name)) = (fields[1].parse::<u32>(), fields.last()) {
+                            next.insert(pid, name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !next.is_empty() {
+        if let Ok(mut guard) = map.lock() {
+            *guard = next;
+        }
+    }
+}
+
+/// 后台线程：定期刷新进程表（每 10 秒），供日志行补 `app` 字段。
+fn spawn_process_map_refresher(serial: &str) -> ProcessMap {
+    let map: ProcessMap = Arc::new(Mutex::new(HashMap::new()));
+    let thread_map = Arc::clone(&map);
+    let thread_serial = serial.to_string();
+    thread::spawn(move || loop {
+        refresh_process_map(&thread_serial, &thread_map);
+        thread::sleep(Duration::from_secs(10));
+    });
+    map
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -285,17 +381,31 @@ fn level_rank(level: char) -> Option<u8> {
     }
 }
 
-fn write_log_line<W: Write>(out: &mut W, line: &LogLine) -> io::Result<()> {
-    writeln!(
-        out,
-        "{{\"time\":\"{}\",\"pid\":{},\"tid\":{},\"level\":\"{}\",\"tag\":\"{}\",\"msg\":\"{}\"}}",
-        json_escape(&line.time),
-        line.pid,
-        line.tid,
-        line.level,
-        json_escape(&line.tag),
-        json_escape(&line.msg)
-    )
+fn write_log_line<W: Write>(out: &mut W, line: &LogLine, app: &str) -> io::Result<()> {
+    if app.is_empty() {
+        writeln!(
+            out,
+            "{{\"time\":\"{}\",\"pid\":{},\"tid\":{},\"level\":\"{}\",\"tag\":\"{}\",\"msg\":\"{}\"}}",
+            json_escape(&line.time),
+            line.pid,
+            line.tid,
+            line.level,
+            json_escape(&line.tag),
+            json_escape(&line.msg)
+        )
+    } else {
+        writeln!(
+            out,
+            "{{\"time\":\"{}\",\"pid\":{},\"tid\":{},\"level\":\"{}\",\"tag\":\"{}\",\"app\":\"{}\",\"msg\":\"{}\"}}",
+            json_escape(&line.time),
+            line.pid,
+            line.tid,
+            line.level,
+            json_escape(&line.tag),
+            json_escape(app),
+            json_escape(&line.msg)
+        )
+    }
 }
 
 fn write_raw_line<W: Write>(out: &mut W, raw: &str) -> io::Result<()> {
@@ -382,6 +492,8 @@ fn stream_main(args: &[String]) -> ExitCode {
         DeviceLookup::Online => {}
     }
 
+    install_signal_handlers();
+    let process_map = spawn_process_map_refresher(&serial);
     let child = Command::new("adb")
         .args(["-s", &serial, "logcat", "-v", "threadtime"])
         .stdout(Stdio::piped())
@@ -394,6 +506,7 @@ fn stream_main(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    ADB_PID.store(child.id() as i32, Ordering::SeqCst);
 
     // stderr 只是诊断：原样转发到核的 stderr，宿主记日志不解析。
     if let Some(stderr) = child.stderr.take() {
@@ -420,7 +533,8 @@ fn stream_main(args: &[String]) -> ExitCode {
                 // 上一条日志已经完整，先按过滤规则输出。
                 if let Some(previous) = pending.take() {
                     if should_emit(&previous, min_level, pid_filter) {
-                        let _ = write_log_line(&mut out, &previous);
+                        let app = process_map.lock().ok().and_then(|map| map.get(&previous.pid).cloned()).unwrap_or_default();
+                        let _ = write_log_line(&mut out, &previous, &app);
                     }
                 }
                 pending = Some(parsed);
@@ -435,10 +549,12 @@ fn stream_main(args: &[String]) -> ExitCode {
     }
     if let Some(previous) = pending {
         if should_emit(&previous, min_level, pid_filter) {
-            let _ = write_log_line(&mut out, &previous);
+            let app = process_map.lock().ok().and_then(|map| map.get(&previous.pid).cloned()).unwrap_or_default();
+            let _ = write_log_line(&mut out, &previous, &app);
         }
     }
     let _ = out.flush();
+    ADB_PID.store(0, Ordering::SeqCst);
 
     match child.wait() {
         Ok(status) if status.success() => ExitCode::SUCCESS,

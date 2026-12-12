@@ -763,7 +763,7 @@ try {
     const allowed = new Set(['V', 'D', 'I', 'W', 'E', 'F', 'S', 'A'])
     for (const line of collected) {
       assert.deepEqual(
-        Object.keys(line).sort(),
+        Object.keys(line).filter((key) => key !== 'app').sort(),
         ['level', 'msg', 'pid', 't', 'tag', 'tid'],
         `字段不符: ${JSON.stringify(line)}`,
       )
@@ -820,7 +820,7 @@ try {
     assert.equal(hello.latestSeq, 200)
     assert.equal(hello.backfill.length, 200)
     for (const line of hello.backfill) {
-      assert.deepEqual(Object.keys(line).sort(), ['level', 'msg', 'pid', 't', 'tag', 'tid'])
+      assert.deepEqual(Object.keys(line).filter((key) => key !== 'app').sort(), ['level', 'msg', 'pid', 't', 'tag', 'tid'])
     }
     assert.equal(
       mainFake.invocations.filter(([command, sub]) => command === CORE_PATH && sub === 'stream').length,

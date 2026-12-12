@@ -104,6 +104,8 @@ export function toContractLine(coreLine, now = new Date()) {
     tid: Number.isInteger(line.tid) ? line.tid : 0,
     level: levelLetter(line.level),
     tag: typeof line.tag === 'string' ? line.tag : '',
+    // 核按设备进程表补的应用包名/进程名（可选字段，契约只增不改）。
+    app: typeof line.app === 'string' ? line.app : '',
     msg: typeof line.msg === 'string' ? line.msg : '',
   }
 }
