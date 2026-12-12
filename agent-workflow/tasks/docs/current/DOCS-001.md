@@ -29,10 +29,11 @@
 
 - 评审已完成：范围/语法/暂停/多面板/adb 五项决议已落 `docs/requirements.md` §8。
 - 老板已定（2026-12-12）：先集成进 DSH；v2 稿按此调整交付顺序，架构仍保持引擎/外壳解耦。
-- 下一步：补 `docs/sidecar-contract.md`，再拆 `DEV-xxx`：先 M0 通道 spike（插件注册路由 + WS + 假日志），再做 V1-A 骨架。
+- 下一步：`docs/sidecar-contract.md` 已起草（v1，待随 M0 spike 定稿）；拆 `DEV-xxx`：先 M0 通道 spike（插件注册路由 + WS + 假日志），再做 V1-A 骨架。
 - 待核对：AS 官方过滤语法细节（本机无网，未逐条核对）。
 
 ### Execution Log
 - 2026-12-12 16:22 · log · @dsh-logcat-plugin · 完成《Logcat 插件需求规格（对标 AS Logcat）》初稿：设备/流/过滤语法/搜索/崩溃折叠/导出/性能指标/架构/验收/里程碑/风险，落 docs/requirements.md，待评审
 - 2026-12-12 16:31 · review · @dsh-logcat-plugin · 按评审决议修订需求 v2：V1 收窄（基础闭环 + AS 风格语法，搜索/折叠/导出/fanout 转 V2）；暂停=10 万环形缓冲+丢弃提示；多面板 refcount 停流；adb 只认 PATH；语法解析器重写。落 docs/requirements.md §8 决议表
 - 2026-12-12 16:47 · review · @dsh-logcat-plugin · 老板定交付顺序：先集成进 DSH，独立形态后置；引擎保持与外壳解耦
+- 2026-12-12 16:56 · review · @dsh-logcat-plugin · 新增决议 7：独立形态=Node 本地服务+浏览器页，复用插件路由与面板；起草 docs/sidecar-contract.md v1
