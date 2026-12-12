@@ -124,6 +124,31 @@ export function createStreamHub(options) {
     for (const ws of subscribers) send(ws, frame)
   }
 
+  /**
+   * 杀掉核及其 adb 子进程。
+   *
+   * 核以 `detached: true` 启动，自成进程组；对它发负 pid 信号会同时结束
+   * `adb logcat` 子进程。不这么做的话核被 SIGTERM 终止时 adb 会变孤儿，
+   * 孤儿持续占用设备端日志读取器，累积后新连接就收不到数据（面板「一直断」）。
+   */
+  function killCoreTree(proc, signal) {
+    if (!proc) return false
+    if (typeof proc.pid === 'number' && proc.pid > 0) {
+      try {
+        process.kill(-proc.pid, signal)
+        return true
+      } catch {
+        // 进程组不存在（或平台不支持负 pid）：退回单进程
+      }
+    }
+    try {
+      proc.kill?.(signal)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   function trimTail() {
     if (tail.length > tailLimit) tail = tail.slice(tail.length - tailLimit)
   }
@@ -178,11 +203,7 @@ export function createStreamHub(options) {
       if (Date.now() - lastIngestAt < WATCHDOG_IDLE_MS) return
       log('warn', `logcat-core[${serial}]: no log output for ${WATCHDOG_IDLE_MS}ms; restarting stream`)
       lastIngestAt = Date.now()
-      try {
-        child.kill?.('SIGTERM')
-      } catch {
-        // 已退出忽略
-      }
+      killCoreTree(child, 'SIGTERM')
     }, WATCHDOG_TICK_MS)
     watchdogTimer.unref?.()
   }
@@ -237,6 +258,8 @@ export function createStreamHub(options) {
       // 契约 §1：不用 shell；stderr 是诊断，宿主只记日志不解析。
       spawned = spawnImpl(corePath, ['stream', '--serial', serial], {
         stdio: ['ignore', 'pipe', 'pipe'],
+        // 独立进程组：核退出/被杀时可以按负 pid 连带结束 adb 子进程。
+        detached: true,
       })
     } catch (error) {
       state = 'error'
@@ -415,19 +438,11 @@ export function createStreamHub(options) {
       proc.once?.('close', () => {
         exited = true
       })
-      try {
-        proc.kill?.('SIGTERM')
-      } catch {
-        // 已退出
-      }
-      // 契约 §1：5s 未退再 SIGKILL。
+      killCoreTree(proc, 'SIGTERM')
+      // 契约 §1：5s 未退再 SIGKILL（仍然按进程组，确保 adb 一起走）。
       const killer = setTimeout(() => {
         if (exited) return
-        try {
-          proc.kill?.('SIGKILL')
-        } catch {
-          // 忽略
-        }
+        killCoreTree(proc, 'SIGKILL')
       }, 5000)
       killer.unref?.()
     }

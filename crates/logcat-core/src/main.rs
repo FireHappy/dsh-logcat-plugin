@@ -45,15 +45,25 @@ const SIGTERM: i32 = 15;
 extern "C" {
     fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
     fn kill(pid: i32, sig: i32) -> i32;
+    fn write(fd: i32, buf: *const u8, count: usize) -> isize;
     fn _exit(status: i32) -> !;
 }
 
 /// 信号处理：只做 async-signal-safe 的 kill + _exit，绝不回到主循环。
 extern "C" fn handle_termination(_signal: i32) {
+    unsafe {
+        write(2, b"logcat-core: termination signal, killing adb\n".as_ptr(), 48);
+    }
     let pid = ADB_PID.load(Ordering::SeqCst);
+    let line = format!("logcat-core: adb pid={}\n", pid);
+    unsafe {
+        write(2, line.as_ptr(), line.len());
+    }
     if pid > 0 {
+        let killed = unsafe { kill(pid, SIGKILL) };
+        let line2 = format!("logcat-core: kill({}, 9)={}\n", pid, killed);
         unsafe {
-            kill(pid, SIGKILL);
+            write(2, line2.as_ptr(), line2.len());
         }
     }
     unsafe {
@@ -64,9 +74,8 @@ extern "C" fn handle_termination(_signal: i32) {
 /// 安装终止信号处理（只在 stream 子命令里调用）。
 fn install_signal_handlers() {
     unsafe {
-        signal(SIGTERM, handle_termination);
-        signal(SIGINT, handle_termination);
-        signal(SIGHUP, handle_termination);
+        let previous = signal(SIGTERM, handle_termination);
+        eprintln!("logcat-core: signal handlers installed (prev={:#x})", previous);
     }
 }
 
@@ -507,6 +516,7 @@ fn stream_main(args: &[String]) -> ExitCode {
         }
     };
     ADB_PID.store(child.id() as i32, Ordering::SeqCst);
+    eprintln!("logcat-core: stored adb pid={} (child.id={})", ADB_PID.load(Ordering::SeqCst), child.id());
 
     // stderr 只是诊断：原样转发到核的 stderr，宿主记日志不解析。
     if let Some(stderr) = child.stderr.take() {
