@@ -93,6 +93,11 @@ export function createStreamHub(options) {
   let consecutiveFailures = 0
   /** 静默重启上限：超过后广播错误，交给面板重连兜底。 */
   const MAX_SILENT_RESTARTS = 8
+  /** 看门狗：超过该时长没有新日志就重启核（adb 连接卡死的自愈）。 */
+  const WATCHDOG_IDLE_MS = 30_000
+  const WATCHDOG_TICK_MS = 10_000
+  let watchdogTimer = null
+  let lastIngestAt = 0
 
   const log = (level, message) => {
     try {
@@ -161,11 +166,39 @@ export function createStreamHub(options) {
     flushTimer = null
   }
 
+  /**
+   * 看门狗：adb 连接卡死时（进程活着但不再输出）主动重启核。
+   * 设备长时间安静也会触发一次重连（下次 adb logcat 会带出历史缓冲），属可接受的代价。
+   */
+  function ensureWatchdog() {
+    if (watchdogTimer !== null) return
+    if (lastIngestAt === 0) lastIngestAt = Date.now()
+    watchdogTimer = setInterval(() => {
+      if (state !== 'streaming' || child === null) return
+      if (Date.now() - lastIngestAt < WATCHDOG_IDLE_MS) return
+      log('warn', `logcat-core[${serial}]: no log output for ${WATCHDOG_IDLE_MS}ms; restarting stream`)
+      lastIngestAt = Date.now()
+      try {
+        child.kill?.('SIGTERM')
+      } catch {
+        // 已退出忽略
+      }
+    }, WATCHDOG_TICK_MS)
+    watchdogTimer.unref?.()
+  }
+
+  function clearWatchdog() {
+    if (watchdogTimer === null) return
+    clearInterval(watchdogTimer)
+    watchdogTimer = null
+  }
+
   /** @param {string} line */
   function ingest(line) {
     // 收到任何行 = 流已恢复健康：重置连续失败计数与重启退避。
     consecutiveFailures = 0
     restartDelay = 1000
+    lastIngestAt = Date.now()
     const parsed = parseCoreLine(line)
     if (parsed === null) {
       log('warn', `dsh-logcat-plugin: ignoring malformed logcat-core line: ${String(line).slice(0, 200)}`)
@@ -218,11 +251,15 @@ export function createStreamHub(options) {
 
     child = spawned
     restartDelay = 1000
-    child.stderr?.on?.('data', (chunk) => {
+    const thisChild = spawned
+    let thisReader = null
+    spawned.stderr?.on?.('data', (chunk) => {
       const text = chunk.toString('utf8').trim()
       if (text) log('warn', `logcat-core[${serial}]: ${text}`)
     })
-    child.on?.('error', (error) => {
+    spawned.on?.('error', (error) => {
+      // 旧核的迟到事件不能影响当前核（否则会把新核的 reader/child 搞乱）。
+      if (child !== thisChild) return
       // spawn 失败（如二进制缺失）不保证触发 close，这里兜底。
       state = 'error'
       broadcast({
@@ -232,13 +269,15 @@ export function createStreamHub(options) {
         streamId,
       })
     })
-    child.on?.('close', (code, signal) => {
+    spawned.on?.('close', (code, signal) => {
+      // 旧核的迟到 close：此时 child 已指向新核，直接忽略，绝不能 close 新核的 reader。
+      if (child !== thisChild) return
       // stop() 主动杀的进程不当作异常。
       if (state === 'stopped') return
       flush()
       clearFlushTimer()
-      reader?.close?.()
-      reader = null
+      thisReader?.close?.()
+      if (reader === thisReader) reader = null
       child = null
       if (code === 0) {
         state = 'stopped'
@@ -285,12 +324,15 @@ export function createStreamHub(options) {
       restartTimer.unref?.()
     }
 
-    if (child.stdout) {
-      reader = createInterface({ input: child.stdout })
-      reader.on('line', ingest)
+    if (spawned.stdout) {
+      thisReader = createInterface({ input: spawned.stdout })
+      reader = thisReader
+      thisReader.on('line', ingest)
     }
     state = 'streaming'
+    lastIngestAt = Date.now()
     ensureFlushTimer()
+    ensureWatchdog()
   }
 
   /**
@@ -358,6 +400,7 @@ export function createStreamHub(options) {
     }
     const wasRunning = child !== null
     clearFlushTimer()
+    clearWatchdog()
     pending = []
     reader?.close?.()
     reader = null
