@@ -87,6 +87,12 @@ export function createStreamHub(options) {
   let dropped = 0
   /** idle | connecting | streaming | stopped | error */
   let state = 'idle'
+  /** 核意外退出后的静默重启计时器与连续失败次数。 */
+  let restartTimer = null
+  let restartDelay = 1000
+  let consecutiveFailures = 0
+  /** 静默重启上限：超过后广播错误，交给面板重连兜底。 */
+  const MAX_SILENT_RESTARTS = 8
 
   const log = (level, message) => {
     try {
@@ -157,6 +163,9 @@ export function createStreamHub(options) {
 
   /** @param {string} line */
   function ingest(line) {
+    // 收到任何行 = 流已恢复健康：重置连续失败计数与重启退避。
+    consecutiveFailures = 0
+    restartDelay = 1000
     const parsed = parseCoreLine(line)
     if (parsed === null) {
       log('warn', `dsh-logcat-plugin: ignoring malformed logcat-core line: ${String(line).slice(0, 200)}`)
@@ -188,7 +197,7 @@ export function createStreamHub(options) {
 
   /** 懒启动核；重复调用幂等。 */
   function start() {
-    if (child !== null || state === 'stopped' || state === 'error') return
+    if (child !== null || state === 'stopped') return
     state = 'connecting'
     let spawned
     try {
@@ -208,6 +217,7 @@ export function createStreamHub(options) {
     }
 
     child = spawned
+    restartDelay = 1000
     child.stderr?.on?.('data', (chunk) => {
       const text = chunk.toString('utf8').trim()
       if (text) log('warn', `logcat-core[${serial}]: ${text}`)
@@ -226,29 +236,54 @@ export function createStreamHub(options) {
       // stop() 主动杀的进程不当作异常。
       if (state === 'stopped') return
       flush()
-      state = code === 0 ? 'stopped' : 'error'
-      if (code !== 0) {
-        broadcast({
-          type: 'error',
-          code: 'unexpected_eof',
-          message: `logcat-core exited with code ${code}${signal ? ` (${signal})` : ''}`,
-          streamId,
-        })
-        // 核异常退出（设备掉线/重启、adb 被 kill 等）：断开订阅者，让面板重连。
-        // 重连时升级处理会新建 hub 并重启核；不关 socket 的话面板会永远停在错误态。
-        for (const ws of subscribers) {
-          try {
-            ws.close?.(1008, 'stream ended')
-          } catch {
-            // 已关闭的 socket 忽略
-          }
-        }
-      }
       clearFlushTimer()
       reader?.close?.()
       reader = null
       child = null
+      if (code === 0) {
+        state = 'stopped'
+        return
+      }
+
+      // 核意外退出（设备掉线/重启、adb 被 kill 等）：只要还有订阅者，就在后台
+      // 静默重启核——WS 不断、面板无感；连续失败超过上限才广播错误交给面板兜底。
+      state = 'error'
+      if (subscribers.size === 0) {
+        state = 'stopped'
+        return
+      }
+      consecutiveFailures += 1
+      if (consecutiveFailures <= MAX_SILENT_RESTARTS) {
+        scheduleRestart()
+        return
+      }
+      broadcast({
+        type: 'error',
+        code: 'unexpected_eof',
+        message: `logcat-core kept exiting${signal ? ` (${signal})` : ''} after ${consecutiveFailures} restarts`,
+        streamId,
+      })
+      for (const ws of subscribers) {
+        try {
+          ws.close?.(1008, 'stream ended')
+        } catch {
+          // 已关闭的 socket 忽略
+        }
+      }
+      state = 'stopped'
     })
+
+    /** 静默重启核：退避 1s→2s→…封顶 30s，订阅者离开即取消。 */
+    function scheduleRestart() {
+      if (restartTimer !== null) return
+      restartDelay = Math.min(restartDelay * 2, 30_000)
+      restartTimer = setTimeout(() => {
+        restartTimer = null
+        if (state === 'stopped' || subscribers.size === 0) return
+        start()
+      }, restartDelay)
+      restartTimer.unref?.()
+    }
 
     if (child.stdout) {
       reader = createInterface({ input: child.stdout })
@@ -316,8 +351,12 @@ export function createStreamHub(options) {
 
   /** 杀子进程、清定时器；幂等。 */
   function stop() {
-    const wasRunning = child !== null
     state = 'stopped'
+    if (restartTimer !== null) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
+    const wasRunning = child !== null
     clearFlushTimer()
     pending = []
     reader?.close?.()
