@@ -256,7 +256,13 @@ export function createStreamHub(options) {
     let spawned
     try {
       // 契约 §1：不用 shell；stderr 是诊断，宿主只记日志不解析。
-      spawned = spawnImpl(corePath, ['stream', '--serial', serial], {
+      const args = ['stream', '--serial', serial]
+      // 断点续读：核重启时从宿主最后收到的日志时间续读，避免设备历史行重复灌入。
+      const last = tail.length > 0 ? tail[tail.length - 1] : null
+      if (last && typeof last.t === 'string' && last.t.length > 0) {
+        args.push('--since', last.t)
+      }
+      spawned = spawnImpl(corePath, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         // 独立进程组：核退出/被杀时可以按负 pid 连带结束 adb 子进程。
         detached: true,
@@ -302,13 +308,14 @@ export function createStreamHub(options) {
       thisReader?.close?.()
       if (reader === thisReader) reader = null
       child = null
-      if (code === 0) {
+      // 正常退出（adb 自己结束）且没人订阅：停流即可。
+      if (code === 0 && subscribers.size === 0) {
         state = 'stopped'
         return
       }
 
-      // 核意外退出（设备掉线/重启、adb 被 kill 等）：只要还有订阅者，就在后台
-      // 静默重启核——WS 不断、面板无感；连续失败超过上限才广播错误交给面板兜底。
+      // 核退出（设备掉线/重启、adb 被 kill、被看门狗重启等）：只要还有订阅者，
+      // 就在后台静默重启核——WS 不断、面板无感；连续失败超过上限才广播错误兜底。
       state = 'error'
       if (subscribers.size === 0) {
         state = 'stopped'

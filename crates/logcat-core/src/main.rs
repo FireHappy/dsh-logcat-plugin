@@ -67,7 +67,8 @@ extern "C" fn handle_termination(_signal: i32) {
         }
     }
     unsafe {
-        _exit(0);
+        // 非 0：宿主据此判断是"意外终止"并重启核；0 会被当成正常结束而卡死。
+        _exit(143);
     }
 }
 
@@ -451,6 +452,7 @@ fn stream_main(args: &[String]) -> ExitCode {
     let mut serial = String::new();
     let mut min_level = 0u8;
     let mut pid_filter: Option<u32> = None;
+    let mut since: Option<String> = None;
 
     let mut index = 0;
     while index < args.len() {
@@ -469,6 +471,11 @@ fn stream_main(args: &[String]) -> ExitCode {
             }
             "--pid" => {
                 pid_filter = args.get(index + 1).and_then(|value| value.parse().ok());
+                index += 1;
+            }
+            "--since" => {
+                // 断点续读：只输出该 threadtime 之后的日志，避免核重启时把设备历史重复灌一遍。
+                since = args.get(index + 1).cloned();
                 index += 1;
             }
             other => eprintln!("logcat-core: ignoring unknown argument {:?}", other),
@@ -503,11 +510,14 @@ fn stream_main(args: &[String]) -> ExitCode {
 
     install_signal_handlers();
     let process_map = spawn_process_map_refresher(&serial);
-    let child = Command::new("adb")
-        .args(["-s", &serial, "logcat", "-v", "threadtime"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
+    let mut adb = Command::new("adb");
+    adb.args(["-s", &serial, "logcat", "-v", "threadtime"]);
+    if let Some(since) = since.as_deref() {
+        if !since.trim().is_empty() {
+            adb.arg("-T").arg(since); // -T 支持 `MM-DD HH:MM:SS.mmm` 时间戳
+        }
+    }
+    let child = adb.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let mut child = match child {
         Ok(child) => child,
         Err(error) => {
