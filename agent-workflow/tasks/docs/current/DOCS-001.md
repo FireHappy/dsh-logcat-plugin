@@ -37,3 +37,4 @@
 - 2026-12-12 16:31 · review · @dsh-logcat-plugin · 按评审决议修订需求 v2：V1 收窄（基础闭环 + AS 风格语法，搜索/折叠/导出/fanout 转 V2）；暂停=10 万环形缓冲+丢弃提示；多面板 refcount 停流；adb 只认 PATH；语法解析器重写。落 docs/requirements.md §8 决议表
 - 2026-12-12 16:47 · review · @dsh-logcat-plugin · 老板定交付顺序：先集成进 DSH，独立形态后置；引擎保持与外壳解耦
 - 2026-12-12 16:56 · review · @dsh-logcat-plugin · 新增决议 7：独立形态=Node 本地服务+浏览器页，复用插件路由与面板；起草 docs/sidecar-contract.md v1
+- 2026-12-12 17:09 · review · @dsh-logcat-plugin · 老板要求：提问一律发选项（不写长清单）；已写回 ~/.memory/user/preferences.md 与 log.md
