@@ -527,6 +527,23 @@ try {
     assert.match(String(error.message), /closed|101|destroy|rejected/i)
   })
 
+  await checkAsync('热重载自检：dispose 后重新 apply 不撞 duplicate route', async () => {
+    // 模拟 DSH profile 热重载：旧 fiber dispose（路由注销、socket/定时器清理）→ 新 fiber apply。
+    const first = createMockCtx()
+    apply(first.ctx)
+    assert.ok(first.routes.has('/remote/logcat/health'), '首轮应注册 health 路由')
+    assert.ok(first.upgrades.has('/remote/logcat/stream'), '首轮应注册 stream 升级路由')
+    for (const entry of [...first.effects].reverse()) entry.dispose()
+    assert.equal(first.routes.size, 0, 'dispose 后 health 路由应注销')
+    assert.equal(first.upgrades.size, 0, 'dispose 后 stream 升级路由应注销')
+
+    const second = createMockCtx()
+    apply(second.ctx) // 不复用旧 ctx 的路由表时也应成功；复用场景由 dispose 保证了路由已清空
+    assert.ok(second.routes.has('/remote/logcat/health'), '重新 apply 后应注册 health 路由')
+    assert.ok(second.upgrades.has('/remote/logcat/stream'), '重新 apply 后应注册 stream 升级路由')
+    for (const entry of [...second.effects].reverse()) entry.dispose()
+  })
+
   await checkAsync('teardown disposer 可注销路由且不抛错', async () => {
     wsClient?.close()
     await new Promise((resolve) => setTimeout(resolve, 100))

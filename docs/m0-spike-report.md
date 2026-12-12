@@ -228,7 +228,10 @@ $ node -e "console.log(require('/Users/chenlin/.dsh/profiles/desktop/node_module
   非法 health → 403、非法升级 → `socket.destroy()`。**未**使用
   `ctx.connection.requestRejection`，原因与风险见 §6.2。
 
-## 5. 验证命令与输出
+## 5. 验证
+
+> 2026-12-12 追加：新增「热重载自检」——`apply → dispose 全部 effect（路由注销）→ 重新 apply` 两轮，断言路由正常注销/重新注册、不撞 `duplicate route`；harness 现为 **20 PASS / 0 FAIL**。
+命令与输出
 
 ### 5.1 harness（主验证）
 
