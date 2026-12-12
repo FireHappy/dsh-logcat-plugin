@@ -85,7 +85,7 @@ adb 不可用：`{"type":"error","code":"adb_missing","message":"adb not found i
 | POST | `/remote/logcat/start` | `{serial, level?}` | `{ok:true, streamId}`；已存在则返回原 streamId |
 | POST | `/remote/logcat/stop` | `{streamId \| serial}` | `{ok:true}` |
 | POST | `/remote/logcat/clear` | `{streamId?}` | `{ok:true}`（清尾缓冲并通知面板清 UI，不动设备） |
-| GET | `/remote/logcat/health` | — | `{ok:true, streams:[{streamId,serial,state,seq}]}` |
+| GET | `/remote/logcat/health` | — | `{ok:true, version, streams:[{streamId,serial,state,seq}]}` |
 
 错误统一 `{ok:false, code, message}`，HTTP 状态码：`400 bad_request` / `404 stream_not_found` / `409 stream_exists` / `503 adb_missing`。
 
@@ -93,7 +93,17 @@ adb 不可用：`{"type":"error","code":"adb_missing","message":"adb not found i
 
 `GET /remote/logcat/stream?streamId=<sid>&from=<seq?>`
 
-- **鉴权**：与 HTTP 同一道门（DSH 用 `ctx.connection.requestRejection`；独立版校验 `Host` 为 `127.0.0.1:<port>`，V1 不引入 token）。
+- **鉴权（DSH 插件形态）**：HTTP 路由与 WS 升级共用**同一道 admission**：
+  `ctx.connection.requestRejection(req)` 返回 `undefined` = 放行；返回 `401` / `403`
+  （或其他非 `undefined` 值）= 拒绝。HTTP 回对应状态码 + JSON
+  `{ok:false, code, message}`（`401 unauthorized` / `403 forbidden`）；WS 升级直接
+  `socket.destroy()`，不返回 101。插件 `inject = ['webServer', 'connection']`，
+  `connection` 由宿主保证就绪；实现见 `lib/index.js` 的 `admitRequest`。
+- **回退（仅当没有可用的 `connection.requestRejection`）**：只接受 Host 为
+  `127.0.0.1` / `localhost` 的请求，其余（含缺 Host）拒绝。**回退 ≠ 等价鉴权**：
+  它只挡 Host 伪造（DNS rebinding），不校验登录态 / Cookie；headless 或独立组合
+  必须自行补鉴权，不能把回退当安全边界。无 `connection` 时插件会在启动日志里 warn。
+- **独立版（未实现）**：V1 不引入 token，校验 `Host` 为 `127.0.0.1:<port>`。
 - 连接后先收 `hello`：`{"type":"hello","contract":"v1","streamId":"s1","latestSeq":12345,"backfill":[{"t":…}]}`——`backfill` 为最近 ≤2000 行（宿主尾缓冲，用于晚加入/重连补齐）；`from` 给定则从 `seq>from` 开始，缺省从尾缓冲末尾开始。
 - 之后只收 `lines` / `status` / `error` 帧；面板发 `{"type":"pause"}` 不需要（暂停是面板侧行为）。
 - 慢消费者：`ws.bufferedAmount > 4MB` 时宿主丢弃最旧行、`dropped` 累加，帧里带出；面板提示「已丢弃 N 行」。

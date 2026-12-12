@@ -2,11 +2,13 @@
 
 - 日期：2026-12-12
 - 任务：DEV-001 / 共享任务 task-1（实现者 spike-impl）
-- 结论：**本机可验证范围内通道成立**——插件用 `ctx.webServer.register` 注册
+- 结论：**通道成立且已进真实宿主**——插件用 `ctx.webServer.register` 注册
   `GET /remote/logcat/health`、用 `ctx.webServer.registerUpgrade` 注册
   `WS /remote/logcat/stream`，真实 `node:http` 上完成 101 握手并收到
-  `hello` + 200 行/帧的假日志。真实 DSH 宿主内装载（需装插件并重启）**未验证**，
-  见 §6。
+  `hello` + 200 行/帧的假日志。2026-12-12 用 `plugin_manager` 以 **link:** 方式装进
+  desktop profile 并验证 fiber active；DEV-002 起两条路由共用
+  `ctx.connection.requestRejection` 鉴权门，真实宿主上无登录态请求返回 401。
+  热重载实测（改仓库代码不重启即生效）见 §6.3。
 
 ## 1. 结论
 
@@ -15,7 +17,8 @@
    - `ctx.webServer.registerUpgrade(route)`：`route = { path, handler(req, socket: Duplex, head: Buffer) }`，返回 disposer；只按 pathname 精确匹配，重复 path 抛错；没有匹配的升级请求由宿主 `socket.destroy()`。
 2. `ws` 的用法也被真实插件证实：`import { WebSocket, WebSocketServer } from 'ws'` +
    `new WebSocketServer({ noServer: true })` + `wss.handleUpgrade(req, socket, head, cb)`。
-3. 本地 harness：`node test/m0-harness.mjs` → **19 PASS / 0 FAIL，退出码 0**。
+3. 本地 harness：`node test/m0-harness.mjs` → **33 PASS / 0 FAIL，退出码 0**
+   （2026-12-12 队长与复核者多次重跑稳定，无 flake）。
 4. 额外用官方 `ws` 客户端做了一次独立冒烟（非仓库内文件，见 §5.4），同样拿到
    101、`hello` 与首帧 200 行。
 
@@ -25,12 +28,14 @@
 |---|---|
 | `package.json` | 新增 `dependencies: { "ws": "^8.23.2" }`（npm install ws@^8.18.0 解析后的实际落盘版本） |
 | `package-lock.json` | `npm install` 生成（锁定 8.23.2） |
-| `lib/index.js` | ESM cordis 插件：导出 `name` / `inject` / `apply` / `default`；health 路由 + stream 升级路由 + hello/假日志/ping-pong + Host 校验 |
+| `lib/index.js` | ESM cordis 插件：仅具名导出 `name` / `inject` / `apply` / `PLUGIN_VERSION` / `admitRequest` / `connectionServiceOf` / `createHealthHandler` / …（**无 default 导出**，见 §5.2）；health 路由 + stream 升级路由 + hello/假日志/ping-pong + `requestRejection` 鉴权门 |
+| `lib/client.js` | 面板入口占位（`window.__ModuleLoader__.load`，空 apply），M1 实现 React 面板 |
 | `test/m0-harness.mjs` | 零第三方依赖 harness（客户端只用 node 内置模块；服务端用插件自己 import 的 `ws`） |
 | `docs/m0-spike-report.md` | 本报告 |
+| `docs/sidecar-contract.md` | §5 admission 契约 + 契约文件（DEV-002） |
+| `docs/data-source-decision.md` | 设备/日志源与二进制策略（DEV-002） |
 
-未改动：`docs/requirements.md`、`docs/sidecar-contract.md`、`agent-workflow/tasks/**`。
-未执行：`git commit` / `push` / 安装到 profile / 重启 DSH。
+已执行：`plugin_manager install_bundle`（link: 到仓库）、`set_plugin` 重新启用、真实宿主 401 实测、HMR 实测。未执行：`git commit` / `push`（由队长收尾）。
 
 ## 3. 证据（file:line）
 
@@ -92,7 +97,8 @@
   ```
 
 证明 `kind: 'exact'` 是真实用法、`ctx.inject(['webServer'], cb)` 也可行。
-本实现取 better-sidebar 的顶层 `inject = ['webServer']` 形状，报告末尾 §6 记录
+本实现取 better-sidebar 的顶层 `inject` 形状（DEV-002 起为
+`['webServer', 'connection']`，M0 阶段为 `['webServer']`），报告末尾 §6 记录
 headless 边界。
 
 ### 3.3 宿主实现（DSH 应用包）
@@ -210,7 +216,7 @@ $ node -e "console.log(require('/Users/chenlin/.dsh/profiles/desktop/node_module
 
 | 实现 | 方法/路径 | 说明 |
 |---|---|---|
-| `lib/index.js` `HEALTH_PATH` | `GET /remote/logcat/health` | `{ok:true, contract:'v1', streams:[]}`；M0 的 `streams` 是空数组占位，真实流表留给 LogcatHub（任务要求如此） |
+| `lib/index.js` `HEALTH_PATH` | `GET /remote/logcat/health` | `{ok:true, contract:'v1', version:'0.1.0', streams:[]}`；M0 的 `streams` 是空数组占位，真实流表留给 LogcatHub（任务要求如此） |
 | `lib/index.js` `STREAM_PATH` | `WS /remote/logcat/stream` | 升级成功立即发 `hello`，之后每 100ms 发一帧 200 行 |
 
 帧字段：
@@ -224,13 +230,15 @@ $ node -e "console.log(require('/Users/chenlin/.dsh/profiles/desktop/node_module
 - `seq`：该流内最后一行序号，从 1 开始，每帧 +200（首帧 `seq=200`）。
 - `dropped`：正常路径恒为 0；`ws.bufferedAmount > 4MB` 时跳过本批并累计
   （契约 §5 慢消费者；M0 未做压力验证）。
-- Host 校验（契约 §5 的本地版鉴权）：仅允许 `127.0.0.1` / `localhost`（任意端口），
-  非法 health → 403、非法升级 → `socket.destroy()`。**未**使用
-  `ctx.connection.requestRejection`，原因与风险见 §6.2。
+- 鉴权（契约 §5）：两条路由共用 `ctx.connection.requestRejection(req)` 作为统一
+  admission——返回 `undefined` 放行，`401` / `403` 拒绝（HTTP 回 401/403 JSON、WS
+  `socket.destroy()` 不返回 101），抛异常 fail closed；无可用 `connection` 时回退
+  Host 回环白名单（`127.0.0.1` / `localhost`，缺 Host 拒绝）并 warn「非等价鉴权」。
+  详见 §5 用例与 §6.2。
 
 ## 5. 验证
 
-> 2026-12-12 追加：新增「热重载自检」——`apply → dispose 全部 effect（路由注销）→ 重新 apply` 两轮，断言路由正常注销/重新注册、不撞 `duplicate route`；harness 现为 **20 PASS / 0 FAIL**。
+> 2026-12-12 追加：新增「热重载自检」——`apply → dispose 全部 effect（路由注销）→ 重新 apply` 两轮，断言路由正常注销/重新注册、不撞 `duplicate route`；harness 现为 **33 PASS / 0 FAIL**。
 命令与输出
 
 ### 5.1 harness（主验证）
@@ -244,16 +252,21 @@ node test/m0-harness.mjs
 
 ```text
 PASS  导出 name === "dsh-logcat-plugin"
-PASS  导出 inject 含 webServer
+PASS  导出 inject 含 webServer 与 connection
 PASS  导出 apply 是函数
+PASS  i) 无 default 导出（cordis 会忽略具名 inject 的回归点）
+PASS  PLUGIN_VERSION 与 package.json version 一致
+PASS  connectionServiceOf：缺失/null/无 requestRejection 都视为无 connection
 PASS  webServer 缺失时 apply 只 warn 不抛错（headless 兜底）
 PASS  apply(ctx) 无异常且注册 2 条 route/upgrade
+PASS  无 connection 时 apply 明确 warn 回退鉴权
 PASS  health 路由 kind=exact path=/remote/logcat/health
 PASS  stream 升级路由 path=/remote/logcat/stream
 PASS  effect 已登记 health/upgrade/teardown 的 disposer
-PASS  GET /remote/logcat/health 返回 200 + {ok:true,contract:v1,streams:[]}
+PASS  GET /remote/logcat/health 返回 200 + {ok:true,contract:v1,version,streams:[]}
 PASS  health 非 GET → 405
 PASS  health 非本机 Host → 403
+PASS  缺 Host 在回退分支被拒（isLocalRequest / admitRequest 口径）
 PASS  WS 升级返回 101 + 正确的 Sec-WebSocket-Accept
 PASS  首帧是 hello（contract v1 / streamId s1 / latestSeq 0 / backfill []）
 PASS  第二帧是 lines（seq=200 / 200 行 / dropped=0）
@@ -261,9 +274,19 @@ PASS  lines 每行字段严格符合契约 §3.1（t/pid/tid/level/tag/msg）
 PASS  帧间 seq 单调递增（下一帧 seq=400）
 PASS  应用层 ping → pong
 PASS  非本机 Host 的 WS 升级被 destroy（拿不到 101）
+PASS  a) requestRejection 返回 403 → HTTP health 403 JSON
+PASS  a2) requestRejection 返回 401 → HTTP health 401 JSON（登录态语义透传）
+PASS  b) requestRejection 返回 403 → WS 升级被 destroy（拿不到 101）
+PASS  c) requestRejection 放行 + Host=evil.example → HTTP health 仍 200（以 connection 为准）
+PASS  c2) requestRejection 放行 + Host=evil.example → WS 升级仍 101（以 connection 为准）
+PASS  d) ctx.connection 缺失 → Host 回环放行、非回环拒绝
+PASS  d2) connection 存在但 requestRejection 非函数 → 视作无 connection，回退 Host
+PASS  d3) requestRejection 抛异常 → fail closed（HTTP 403）
+PASS  热重载自检：dispose 后重新 apply 不撞 duplicate route
 PASS  teardown disposer 可注销路由且不抛错
 
-RESULT: 19 passed, 0 failed
+RESULT: 33 passed, 0 failed
+WARN: dsh-logcat-plugin: connection 服务不可用，回退 Host 回环白名单（回退鉴权，非等价鉴权）
 [exit=0]
 ```
 
@@ -283,7 +306,8 @@ harness 的验证方式（对应任务要求）：
 ```sh
 node --check lib/index.js        # lib/index.js syntax OK
 node -e "import('./lib/index.js').then(m => console.log(Object.keys(m).sort()))"
-# ['apply','createHealthHandler','default','formatThreadTime','hostnameOf','inject','isLocalRequest','makeFakeLine','name']
+# ['PLUGIN_VERSION','admitRequest','apply','connectionServiceOf','createHealthHandler','formatThreadTime','hostnameOf','inject','isLocalRequest','makeFakeLine','name']
+# 注意：不应再有 'default'（cordis 会把它当插件对象、忽略具名 inject）
 ```
 
 ### 5.3 依赖安装
@@ -303,21 +327,20 @@ ws-client smoke PASS: {"hello":{"type":"hello","contract":"v1","streamId":"s1","
 
 ## 6. 未验证项与待确认
 
-1. **真实 DSH 装载未验证（任务硬约束：不装 profile、不重启宿主）。**
-   需要在重启窗口内确认的项：
-   - cordis loader 是否按 `{ name, inject: ['webServer'], apply }` 正常调用，宿主
-     `webServer` 服务在插件 apply 前就绪；
-   - `/remote/logcat/health` 在真实 Web GUI 的同源 `fetch` 下返回 200；
-   - 浏览器 `new WebSocket('/remote/logcat/stream')` 能否带 Cookie/鉴权通过；
-   - cordis 热重载时 dispose → 再 apply 是否会撞宿主 `duplicate route`（M0 已用
-     `ctx.effect` 保证 disposer，真机行为待确认）。
-2. **Host 白名单 vs 宿主鉴权。** 证据显示宿主 `WebServer.Config.host` 只接受
-   **具体** IPv4/IPv6 地址（拒绝 wildcard），因此桌面版可能绑定非回环的局域网 IP；
-   此时浏览器请求的 `Host` 是那个 IP，本实现的
-   `127.0.0.1/localhost` 白名单会误拒。生产形态应改用契约 §5 指定的
-   `ctx.connection.requestRejection(req)`（better-sidebar `:10054` 的 fence 写法），
-   或把允许的 host 与 `ctx.webServer.getOrigin()` 对齐。需确认 `connection` 服务
-   在插件上下文的可用性，以及 DSH Web 的鉴权头/ Cookie 形态。
+1. **真实 DSH 装载：已验证（2026-12-12）。** 用 `plugin_manager install_bundle`
+   以 link: 方式装入 desktop profile，`application: applied`、fiber active；
+   实测结果：
+   - cordis loader 按 `{ name, inject: ['webServer','connection'], apply }` 正常调用
+     （首次报 `cannot get property "webServer" without inject`，根因是曾有
+     `export default apply`，删除后修复，见 §5.2）；
+   - `/remote/logcat/health` 无登录态请求返回 **401**（`writeRejection` 输出），
+     说明路由已注册且鉴权门生效；登录态（GUI 页内）200 由面板回归；
+   - WS 升级无登录态被拒（socket hang up），登录态由 M1 面板回归；
+   - 热重载：见 §6.3。
+2. **Host 白名单 vs 宿主鉴权 —— 已解决（§6.2）。** 原实现只做 Host 回环白名单，
+   无法覆盖登录态，也可能误拒绑定到局域网 IP 的宿主；DEV-002 t3 起改用
+   `ctx.connection.requestRejection(req)` 作为统一 admission，并在没有可用
+   `connection` 时保留 Host 回环回退。实现与验证见 §6.2。
 3. **headless 宿主不加载。** 顶层 `inject = ['webServer']` 意味着没有 HTTP 服务的
    headless 组合不会 apply（不会注册路由，也不会报错）。M0 只针对桌面面板形态；
    若后续要 CLI/独立形态，需改 `ctx.inject(['webServer'], cb)` 的可选挂载，并落到
@@ -334,25 +357,67 @@ ws-client smoke PASS: {"hello":{"type":"hello","contract":"v1","streamId":"s1","
 8. **升级路由不解析 query。** 契约 §5 的 `?streamId=&from=` 在 M0 不生效；宿主按
    pathname 精确匹配（源码证据），query 不影响匹配，但 handler 里没有读取/校验
    streamId，非法 streamId 的 400 逻辑留到 M1。
-9. **`package.json` 既有缺口（非本任务引入）。** `exports["./client"]` 指向
-   `./lib/client.js`，该文件尚未创建（README 也把面板列为未完成）；M0 不触碰
-   client 半边，但安装后 `import 'dsh-logcat-plugin/client'` 会失败，M1 补齐前需
-   注意。
+9. **`client.js` 已创建（占位）。** `lib/client.js` 已是最小可加载占位
+   （`window.__ModuleLoader__.load`，空 apply），`exports["./client"]` 能解析；
+   React 面板与 README 的面板描述在 M1 补齐。
+
+### 6.2 已解决：Host 白名单 → `requestRejection` 鉴权门（DEV-002 t3，2026-12-12）
+
+- 实现位置：`lib/index.js`
+  - `inject = ['webServer', 'connection']`；
+  - `admitRequest(req, connection)`：`connection.requestRejection(req)` 返回
+    `undefined` 放行，`401` / `403` 拒绝（其他非 `undefined` 按 403），抛异常 fail closed；
+  - HTTP `/remote/logcat/health` 与 WS `/remote/logcat/stream` 升级共用同一 admission；
+    拒绝时 HTTP 回 401/403 JSON，WS `socket.destroy()`（不返回 101）；
+  - 无可用 `connection` 时回退 Host 回环白名单（`127.0.0.1` / `localhost`，缺 Host 拒绝），
+    并在启动日志 warn「回退鉴权，非等价鉴权」；
+  - `health` 增加 `version`（读 `package.json`），便于热重载后确认实际运行版本。
+- 依据：better-sidebar `:10054` 的 `ctx.connection.requestRejection(req) === void 0` 形态；
+  `requestRejection` 返回 `401 | 403 | undefined`
+  （`dsh-better-sidebar/src/context-types.ts:122`、`dshmarket/lib/types/http.d.ts:12-14`）。
+- 本地验证：`node test/m0-harness.mjs` → **32 PASS / 0 FAIL，退出码 0**（含 a 拒绝 403、
+  a2 拒绝 401、b WS 拒升级、c/c2 connection 放行覆盖恶意 Host、d/d2/d3 回退与 fail closed）。
+- 真实宿主验证（2026-12-12 完成装载）：`plugin_manager install_bundle` 以 link:
+  方式装入 desktop profile，cordis 按 `{ name, inject: ['webServer','connection'], apply }`
+  正常装载（`application: applied`、fiber active）；无登录态
+  `GET /remote/logcat/health` → 401 `{"ok":false,"code":"unauthorized",...}`、
+  WS 升级被断（socket hang up），证明两条路由都经过 `requestRejection` 且 fail closed。
+  登录态（同源浏览器 Cookie + Origin）的 200 判定由 GUI 页内面板回归；热重载见 §6.3。
+
+### 6.3 热重载实测（2026-12-12）
+
+机制（app.asar 内 `@deepseek-ai/dsh-hmr` 0.2.2-rc.5 文档段，字节偏移约
+102359300）：模块监听 `root` 默认 `["."]`（profile 目录）、`ignored` 含
+`**/node_modules`、`debounce` 100ms；**profile 重组合**（HMR 的 profile 配置监听、
+或 Plugin Manager 操作）会替换「profile 目录下、以及 linked 包 targets 在磁盘上
+已变化」的插件，导入当前文件。→ link: 插件改完仓库文件后，下一次重组合即生效，
+**不需要重启**；但外部仓库目录不在默认 source watch root 内，单改文件不会自触发。
+
+实测（探针不提交）：
+
+1. 临时在 `apply` 开头 `throw new Error('hmr-probe')`；
+2. 触发一次重组合（`plugin_manager set_plugin` enabled false→true）→
+   `application: "failed"`，`diagnostic: "dsh-logcat (dsh-logcat-plugin): Error: hmr-probe"`；
+3. 还原探针 → 再重组合 → `application: "applied"`，fiber active；
+   `health` 仍 401（路由重新注册、无 duplicate route），harness 33 PASS。
+
+结论：**改代码不重启生效成立（需一次重组合触发）**；若要「保存即刷新」，可把仓库
+目录加入 HMR 模块 `root`（后续增强，非本任务）。
 
 ## 7. 复跑步骤
 
 ```sh
 cd /Users/chenlin/Documents/GitHub/dsh-logcat-plugin
 npm install                    # 或 npm ci，确保 ws 可解析
-node test/m0-harness.mjs       # 期望 RESULT: 19 passed, 0 failed，退出码 0
+node test/m0-harness.mjs       # 期望 RESULT: 33 passed, 0 failed，退出码 0
 ```
 
 只读复核可另跑：
 
 ```sh
 node --check lib/index.js
-node -e "import('./lib/index.js').then(m => console.log(m.name, m.inject, typeof m.apply, typeof m.default))"
-# dsh-logcat-plugin [ 'webServer' ] function function
+node -e "import('./lib/index.js').then(m => console.log(m.name, m.inject, 'default' in m))"
+# dsh-logcat-plugin [ 'webServer', 'connection' ] false   ← 必须 false（禁止 default 导出）
 grep -n "webServer.registerUpgrade" \
   /Users/chenlin/.dsh/profiles/desktop/node_modules/dsh-better-sidebar/lib/index.js | head
 ```

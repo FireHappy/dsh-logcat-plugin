@@ -3,12 +3,18 @@
  * M0 通道 spike 的本地 harness（零第三方依赖的客户端；服务端用插件自身的 ws）。
  *
  * 做的事：
- *   1. 用 mock ctx（inject / effect / webServer）加载 lib/index.js，断言插件
- *      注册了 GET /remote/logcat/health 与 WS /remote/logcat/stream。
- *   2. 起真实 node:http 服务挂上插件的 handler，验证 health JSON。
+ *   1. 用 mock ctx（inject / effect / webServer / connection）加载 lib/index.js，断言插件
+ *      注册了 GET /remote/logcat/health 与 WS /remote/logcat/stream，且声明了
+ *      webServer + connection 两个注入依赖。
+ *   2. 起真实 node:http 服务挂上插件的 handler，验证 health JSON（含 version）。
  *   3. 手写最小 RFC 6455 客户端完成 Upgrade 握手（自己校验 Sec-WebSocket-Accept），
  *      验证 101 + hello 帧 + 首帧 lines（200 行、字段按契约 §3.1）+ ping/pong。
- *   4. 验证非本机 Host 的升级请求被 destroy（无 101）。
+ *   4. 鉴权门用例：
+ *      a) connection.requestRejection 返回拒绝 → HTTP health 401/403 JSON；
+ *      b) 拒绝时 WS 升级不返回 101（连接被 destroy）；
+ *      c) requestRejection 放行 → 即使 Host 是恶意值也放行（以 connection 为准）；
+ *      d) ctx.connection 缺失 → Host 回环放行、非回环/缺 Host 拒绝；
+ *      另含 connection 非函数对象、requestRejection 抛异常（fail closed）等边界。
  *
  * 客户端只用 node 内置模块，不 import ws；服务端由 lib/index.js 自己 import。
  *
@@ -20,16 +26,21 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import http from 'node:http'
 import net from 'node:net'
+import { readFileSync } from 'node:fs'
 import { once } from 'node:events'
 
 import {
+  PLUGIN_VERSION,
+  admitRequest,
   apply,
+  connectionServiceOf,
   formatThreadTime,
   inject,
   isLocalRequest,
   makeFakeLine,
   name,
 } from '../lib/index.js'
+import * as pluginModule from '../lib/index.js'
 
 // ---------------------------------------------------------------------------
 // 断言收集
@@ -69,7 +80,12 @@ async function checkAsync(label, fn) {
 // mock ctx：cordis Context 的最小可观测替身
 // ---------------------------------------------------------------------------
 
-function createMockCtx() {
+/**
+ * @param {{ connection?: unknown }} [options]
+ *   `connection` 只在显式传入时挂到 ctx 上；不传 = "该宿主没有 connection 服务"。
+ *   mock 的 requestRejection 行为由调用方给的函数决定（可控返回值/抛错）。
+ */
+function createMockCtx(options = {}) {
   const effects = []
   const warnings = []
   const routes = new Map()
@@ -115,22 +131,105 @@ function createMockCtx() {
     },
   }
 
+  if (Object.hasOwn(options, 'connection')) ctx.connection = options.connection
+
   return { ctx, effects, warnings, routes, upgrades }
+}
+
+// ---------------------------------------------------------------------------
+// 真实 HTTP/WS 服务骨架（给主流程与各 admission 场景复用）
+// ---------------------------------------------------------------------------
+
+function wireServer({ routes, upgrades }) {
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://x').pathname
+    const route = routes.get(pathname)
+    if (!route) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    route.handler(req, res)
+  })
+  server.on('upgrade', (req, socket, head) => {
+    const pathname = new URL(req.url ?? '/', 'http://x').pathname
+    const route = upgrades.get(pathname)
+    if (!route) {
+      socket.destroy()
+      return
+    }
+    route.handler(req, socket, head)
+  })
+  return server
+}
+
+async function listenServer(server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return server.address().port
+}
+
+async function closeServer(server) {
+  if (!server) return
+  server.closeAllConnections?.()
+  await new Promise((resolve) => server.close(resolve))
+}
+
+/** 建一套 mock + apply + 真实服务，返回 { mock 字段, server, port, close }。 */
+async function openScenario(options = {}) {
+  const mock = createMockCtx(options)
+  apply(mock.ctx, {})
+  const server = wireServer(mock)
+  const port = await listenServer(server)
+  return {
+    ...mock,
+    server,
+    port,
+    async close() {
+      // dispose 先做：插件 teardown 会关掉定时器与已升级的 socket。
+      for (const entry of [...mock.effects].reverse()) {
+        try {
+          entry.dispose()
+        } catch {
+          // 单条 disposer 失败不阻塞场景清理
+        }
+      }
+      await closeServer(server)
+    },
+  }
+}
+
+/** 跑一个隔离场景，无论断言成败都清理服务与 disposer。 */
+async function withScenario(options, fn) {
+  const scenario = await openScenario(options)
+  try {
+    await fn(scenario)
+  } finally {
+    await scenario.close()
+  }
 }
 
 // ---------------------------------------------------------------------------
 // 极简 HTTP 客户端
 // ---------------------------------------------------------------------------
 
+/**
+ * @param {number} port
+ * @param {string} path
+ * @param {{ method?: string, host?: string | null }} [options]
+ *   `host: null` 表示**不发 Host 头**（用于验证缺 Host 被拒）。
+ */
 function httpRequest(port, path, { method = 'GET', host = `127.0.0.1:${port}` } = {}) {
   return new Promise((resolve, reject) => {
+    const omitHost = host === null
     const req = http.request(
       {
         host: '127.0.0.1',
         port,
         path,
         method,
-        headers: { host },
+        headers: omitHost ? {} : { host },
+        setHost: !omitHost,
         timeout: 5000,
       },
       (res) => {
@@ -355,6 +454,19 @@ function wsHandshake(port, { path = '/remote/logcat/stream', host = `127.0.0.1:$
   })
 }
 
+/** 断言一次握手被拒绝（没有 101）。 */
+async function expectHandshakeRejected(port, options, label) {
+  let error
+  try {
+    const rejected = await wsHandshake(port, options)
+    rejected.client.close()
+  } catch (caught) {
+    error = caught
+  }
+  assert.ok(error, `${label}：期望握手被拒绝，实际成功升级`)
+  assert.match(String(error.message), /closed|101|destroy|rejected|timeout/i)
+}
+
 // ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
@@ -364,13 +476,33 @@ const mock = createMockCtx()
 const { ctx, effects, routes, upgrades, warnings } = mock
 let httpServer
 let wsClient
-let failed = 0
 
 try {
   // 1) 导出形状
   check('导出 name === "dsh-logcat-plugin"', () => assert.equal(name, 'dsh-logcat-plugin'))
-  check('导出 inject 含 webServer', () => assert.ok(Array.isArray(inject) && inject.includes('webServer')))
+  check('导出 inject 含 webServer 与 connection', () => {
+    assert.ok(Array.isArray(inject))
+    assert.ok(inject.includes('webServer'), `inject=${inject.join(',')}`)
+    assert.ok(inject.includes('connection'), `inject=${inject.join(',')}`)
+  })
   check('导出 apply 是函数', () => assert.equal(typeof apply, 'function'))
+  // cordis 若看到 default 导出，会把 default 值当插件对象并忽略具名 inject；
+  // 首次真实装载报 "cannot get property webServer without inject" 后删除了 default，这里防回归。
+  check('i) 无 default 导出（cordis 会忽略具名 inject 的回归点）', () => {
+    assert.equal('default' in pluginModule, false, `实际存在 default=${typeof pluginModule.default}`)
+  })
+  check('PLUGIN_VERSION 与 package.json version 一致', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    assert.equal(PLUGIN_VERSION, pkg.version)
+  })
+  check('connectionServiceOf：缺失/null/无 requestRejection 都视为无 connection', () => {
+    assert.equal(connectionServiceOf(undefined), undefined)
+    assert.equal(connectionServiceOf({}), undefined)
+    assert.equal(connectionServiceOf({ connection: null }), undefined)
+    assert.equal(connectionServiceOf({ connection: {} }), undefined)
+    const service = { requestRejection() { return undefined } }
+    assert.equal(connectionServiceOf({ connection: service }), service)
+  })
 
   await checkAsync('webServer 缺失时 apply 只 warn 不抛错（headless 兜底）', () => {
     const headlessWarnings = []
@@ -382,11 +514,18 @@ try {
     assert.match(headlessWarnings[0], /webServer/)
   })
 
-  // 2) 加载插件（同步注册路由）
+  // 2) 加载插件（同步注册路由）；主场景 mock 无 connection，走 Host 回退
   await checkAsync('apply(ctx) 无异常且注册 2 条 route/upgrade', () => {
     apply(ctx, {})
     assert.equal(routes.size, 1, `routes=${[...routes.keys()].join(',')}`)
     assert.equal(upgrades.size, 1, `upgrades=${[...upgrades.keys()].join(',')}`)
+  })
+
+  check('无 connection 时 apply 明确 warn 回退鉴权', () => {
+    assert.ok(
+      warnings.some((message) => /回退|fallback/i.test(message)),
+      `warnings=${warnings.join(' | ')}`,
+    )
   })
 
   check('health 路由 kind=exact path=/remote/logcat/health', () => {
@@ -399,7 +538,7 @@ try {
   check('stream 升级路由 path=/remote/logcat/stream', () => {
     const route = upgrades.get('/remote/logcat/stream')
     assert.ok(route, 'stream 升级路由未注册')
-    assert.equal(route.handler.length, 3, 'handler 应为 (req, socket, head)')
+    assert.equal(route.handler.length, 3, 'handler 应为 (req, res, head)')
   })
 
   check('effect 已登记 health/upgrade/teardown 的 disposer', () => {
@@ -408,35 +547,15 @@ try {
   })
 
   // 3) 起真实 HTTP 服务，挂上插件注册的 handler
-  httpServer = http.createServer((req, res) => {
-    const pathname = new URL(req.url ?? '/', 'http://x').pathname
-    const route = routes.get(pathname)
-    if (!route) {
-      res.writeHead(404)
-      res.end()
-      return
-    }
-    route.handler(req, res)
-  })
-  httpServer.on('upgrade', (req, socket, head) => {
-    const pathname = new URL(req.url ?? '/', 'http://x').pathname
-    const route = upgrades.get(pathname)
-    if (!route) {
-      socket.destroy()
-      return
-    }
-    route.handler(req, socket, head)
-  })
-  httpServer.listen(0, '127.0.0.1')
-  await once(httpServer, 'listening')
-  const port = httpServer.address().port
+  httpServer = wireServer(mock)
+  const port = await listenServer(httpServer)
 
-  await checkAsync('GET /remote/logcat/health 返回 200 + {ok:true,contract:v1,streams:[]}', async () => {
+  await checkAsync('GET /remote/logcat/health 返回 200 + {ok:true,contract:v1,version,streams:[]}', async () => {
     const response = await httpRequest(port, '/remote/logcat/health')
     assert.equal(response.status, 200)
     assert.match(response.headers['content-type'] ?? '', /application\/json/)
     const body = JSON.parse(response.body)
-    assert.deepEqual(body, { ok: true, contract: 'v1', streams: [] })
+    assert.deepEqual(body, { ok: true, contract: 'v1', version: PLUGIN_VERSION, streams: [] })
   })
 
   await checkAsync('health 非 GET → 405', async () => {
@@ -450,7 +569,15 @@ try {
     assert.equal(response.status, 403)
   })
 
-  const handshake = await wsHandshake(port)
+  check('缺 Host 在回退分支被拒（isLocalRequest / admitRequest 口径）', () => {
+    // HTTP/1.1 缺 Host 会被 Node 的 http server 先回 400，走不到 handler；
+    // 这里直接锁 admission 口径：缺 Host ≠ 回环，必须拒绝。
+    assert.equal(isLocalRequest({ headers: {} }), false)
+    assert.equal(isLocalRequest({ headers: { host: '' } }), false)
+    assert.deepEqual(admitRequest({ headers: {} }, undefined), { allowed: false, status: 403 })
+  })
+
+  const handshake = await wsHandshake(port, { host: `localhost:${port}` })
   wsClient = handshake.client
 
   await checkAsync('WS 升级返回 101 + 正确的 Sec-WebSocket-Accept', async () => {
@@ -514,18 +641,95 @@ try {
     assert.equal(pong.type, 'pong')
   })
 
-  // 4) 非本机 Host 的升级请求必须没有 101
+  // 4) 非本机 Host 的升级请求必须没有 101（主场景无 connection，走回退）
   await checkAsync('非本机 Host 的 WS 升级被 destroy（拿不到 101）', async () => {
-    let error
-    try {
-      const rejected = await wsHandshake(port, { host: 'evil.example' })
-      rejected.client.close()
-    } catch (caught) {
-      error = caught
-    }
-    assert.ok(error, '期望握手被拒绝，实际成功升级')
-    assert.match(String(error.message), /closed|101|destroy|rejected/i)
+    await expectHandshakeRejected(port, { host: 'evil.example' }, '回退 Host 校验')
   })
+
+  // -------------------------------------------------------------------------
+  // 5) admission（ctx.connection.requestRejection）用例
+  // -------------------------------------------------------------------------
+
+  await checkAsync('a) requestRejection 返回 403 → HTTP health 403 JSON', async () => {
+    await withScenario({ connection: { requestRejection: () => 403 } }, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/health')
+      assert.equal(response.status, 403)
+      assert.match(response.headers['content-type'] ?? '', /application\/json/)
+      const body = JSON.parse(response.body)
+      assert.equal(body.ok, false)
+      assert.equal(body.code, 'forbidden')
+    })
+  })
+
+  await checkAsync('a2) requestRejection 返回 401 → HTTP health 401 JSON（登录态语义透传）', async () => {
+    await withScenario({ connection: { requestRejection: () => 401 } }, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/health')
+      assert.equal(response.status, 401)
+      const body = JSON.parse(response.body)
+      assert.equal(body.ok, false)
+      assert.equal(body.code, 'unauthorized')
+    })
+  })
+
+  await checkAsync('b) requestRejection 返回 403 → WS 升级被 destroy（拿不到 101）', async () => {
+    await withScenario({ connection: { requestRejection: () => 403 } }, async ({ port: scenarioPort }) => {
+      await expectHandshakeRejected(scenarioPort, {}, 'connection 拒绝')
+    })
+  })
+
+  await checkAsync('c) requestRejection 放行 + Host=evil.example → HTTP health 仍 200（以 connection 为准）', async () => {
+    await withScenario({ connection: { requestRejection: () => undefined } }, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/health', { host: 'evil.example' })
+      assert.equal(response.status, 200)
+      assert.equal(JSON.parse(response.body).ok, true)
+    })
+  })
+
+  await checkAsync('c2) requestRejection 放行 + Host=evil.example → WS 升级仍 101（以 connection 为准）', async () => {
+    await withScenario({ connection: { requestRejection: () => undefined } }, async ({ port: scenarioPort }) => {
+      const allowed = await wsHandshake(scenarioPort, { host: 'evil.example' })
+      try {
+        assert.match(allowed.statusLine, /^HTTP\/1\.1 101\b/)
+        const hello = await allowed.client.nextJson('hello')
+        assert.equal(hello.type, 'hello')
+      } finally {
+        allowed.client.close()
+      }
+    })
+  })
+
+  await checkAsync('d) ctx.connection 缺失 → Host 回环放行、非回环拒绝', async () => {
+    await withScenario({}, async ({ port: scenarioPort }) => {
+      const loopback = await httpRequest(scenarioPort, '/remote/logcat/health')
+      assert.equal(loopback.status, 200)
+      const foreign = await httpRequest(scenarioPort, '/remote/logcat/health', { host: 'evil.example' })
+      assert.equal(foreign.status, 403)
+    })
+  })
+
+  await checkAsync('d2) connection 存在但 requestRejection 非函数 → 视作无 connection，回退 Host', async () => {
+    await withScenario({ connection: { state: {} } }, async ({ port: scenarioPort }) => {
+      const loopback = await httpRequest(scenarioPort, '/remote/logcat/health')
+      assert.equal(loopback.status, 200)
+      const foreign = await httpRequest(scenarioPort, '/remote/logcat/health', { host: 'evil.example' })
+      assert.equal(foreign.status, 403)
+    })
+  })
+
+  await checkAsync('d3) requestRejection 抛异常 → fail closed（HTTP 403）', async () => {
+    await withScenario(
+      { connection: { requestRejection: () => { throw new Error('auth backend down') } } },
+      async ({ port: scenarioPort }) => {
+        const response = await httpRequest(scenarioPort, '/remote/logcat/health')
+        assert.equal(response.status, 403)
+        assert.equal(JSON.parse(response.body).code, 'forbidden')
+      },
+    )
+  })
+
+  // -------------------------------------------------------------------------
+  // 6) 热重载与 teardown
+  // -------------------------------------------------------------------------
 
   await checkAsync('热重载自检：dispose 后重新 apply 不撞 duplicate route', async () => {
     // 模拟 DSH profile 热重载：旧 fiber dispose（路由注销、socket/定时器清理）→ 新 fiber apply。
@@ -564,13 +768,10 @@ try {
   } catch (error) {
     record(false, 'teardown 异常', error)
   }
-  if (httpServer) {
-    httpServer.closeAllConnections?.()
-    await new Promise((resolve) => httpServer.close(resolve))
-  }
+  await closeServer(httpServer)
 
   const passed = results.filter((entry) => entry.ok).length
-  failed = results.length - passed
+  const failed = results.length - passed
   console.log('')
   console.log(`RESULT: ${passed} passed, ${failed} failed`)
   if (warnings.length > 0) {
