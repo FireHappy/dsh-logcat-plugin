@@ -2,6 +2,17 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [Unreleased]
+
+### Added
+
+- 「重连 adb logcat」按钮（设备下拉旁）：网络调试设备会先 `adb connect` 拉回，再重启日志核（`--since` 续读，不重复灌历史）；USB 设备只重启日志流。
+- 新宿主路由 `POST /remote/logcat/reconnect`（`{serial?}` → `{ok, connected, restarted}`），缺省对全部活动流重连。
+
+### Fixed
+
+- 设备类错误（`device_not_found` / `device_offline` / `no_device` 等）后面板不再泄漏旧 WebSocket：旧连接会关闭，15 秒自动重试只保留一条连接。
+
 ## [0.3.0] - 2026-12-12
 
 首个带 tag 的正式版本（此前仓库内版本串为 0.1.0，未打 tag）。把 Android Logcat 作为面板集成进 DSH。

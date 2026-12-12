@@ -30,6 +30,7 @@ import {
  * @property {(ws: object) => () => void} subscribe 挂一个新 WS 订阅者，返回取消函数
  * @property {(ws: object) => void} unsubscribe 移除订阅者（清理 message 监听）
  * @property {() => boolean} clear 清宿主尾缓冲并广播 cleared
+ * @property {() => boolean} restart 手动重连：杀核并立即重启（保留 tail 续读）
  * @property {() => void} stop 杀子进程并清定时器（幂等）
  * @property {() => {streamId: string, serial: string, state: string, seq: number, subscribers: number}} stats
  */
@@ -421,6 +422,25 @@ export function createStreamHub(options) {
     return true
   }
 
+  /**
+   * 手动重连：杀掉当前核，让它立刻重启（保留 tail，重启时用 `--since` 续读，
+   * 不会把设备历史重复灌一遍）。手动动作不计入「连续失败」预算，
+   * 连点几次重连不会被当成核在反复崩溃而断流。
+   * @returns {boolean} 是否受理（hub 已 stop 则不受理，调用方需要重建 hub）
+   */
+  function restart() {
+    if (state === 'stopped') return false
+    consecutiveFailures = 0
+    restartDelay = 0
+    if (child === null) {
+      // 处于退避等待或尚未启动：直接拉起。
+      start()
+      return true
+    }
+    killCoreTree(child, 'SIGTERM')
+    return true
+  }
+
   /** 杀子进程、清定时器；幂等。 */
   function stop() {
     state = 'stopped'
@@ -459,6 +479,7 @@ export function createStreamHub(options) {
     subscribe,
     unsubscribe,
     clear,
+    restart,
     stop,
     stats: () => ({
       streamId,

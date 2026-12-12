@@ -87,6 +87,7 @@ adb 不可用：`{"type":"error","code":"adb_missing","message":"adb not found i
 | POST | `/remote/logcat/start` | `{serial, level?}` | **M1 预留**：由 WS `?serial=` 升级自动起流，此路由未注册（V2 补） |
 | POST | `/remote/logcat/stop` | `{streamId \| serial}` | **M1 预留**：随 WS 最后一个订阅者断开自动停（V2 补显式停止） |
 | POST | `/remote/logcat/clear` | `{streamId?}` | `{ok:true}`（清尾缓冲并广播 `{"type":"cleared"}`，不动设备） |
+| POST | `/remote/logcat/reconnect` | `{serial?}` | `{ok:true, connected:[{serial,ok,message}], restarted:[serial…]}`（网络设备先 `adb connect`；有活动流则重启核，`--since` 续读；缺省对全部活动流重连，无活动流返回空列表） |
 | GET | `/remote/logcat/health` | — | `{ok:true, version, streams:[{streamId,serial,state,seq}]}` |
 
 错误统一 `{ok:false, code, message}`，HTTP 状态码：`400 bad_request` / `404 stream_not_found`（clear 未知 streamId）/ `409 stream_exists` / `503 core_missing|core_failed`（devices 失败）。
