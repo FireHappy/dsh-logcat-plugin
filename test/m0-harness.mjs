@@ -746,6 +746,13 @@ try {
     assert.equal(handshake.headers.upgrade?.toLowerCase(), 'websocket')
   })
 
+  await check('网络设备（host:port）WS 升级前会先 adb connect（自愈掉线）', () => {
+    assert.ok(
+      mainFake.invocations.some(([command, sub, target]) => command === 'adb' && sub === 'connect' && target === SERIAL),
+      `invocations=${JSON.stringify(mainFake.invocations.slice(0, 5))}`,
+    )
+  })
+
   await checkAsync('首帧是 hello（contract v1 / serial / streamId s1 / latestSeq 0 / backfill []）', async () => {
     const hello = await wsClient.nextJson('hello')
     assert.equal(hello.type, 'hello')
@@ -1091,6 +1098,24 @@ try {
       const response = await httpRequest(scenarioPort, '/remote/logcat/reset', { method: 'POST' })
       assert.equal(response.status, 200)
       assert.deepEqual(JSON.parse(response.body), { ok: true, connected: [], reset: [] })
+    })
+  })
+
+  await checkAsync('没有活动 hub 时 reset 带 host:port 也会 adb connect（设备掉线自愈）', async () => {
+    await withScenario({}, async ({ port: scenarioPort, fake }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+        method: 'POST',
+        body: { serial: SERIAL },
+      })
+      assert.equal(response.status, 200)
+      const body = JSON.parse(response.body)
+      assert.deepEqual(body.reset, [], '没有 hub 时不应该有 reset 目标')
+      assert.equal(body.connected.length, 1, '没有 hub 也要尝试 adb connect')
+      assert.equal(body.connected[0].serial, SERIAL)
+      assert.ok(
+        fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'connect'),
+        '应 spawn adb connect',
+      )
     })
   })
 

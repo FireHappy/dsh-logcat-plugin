@@ -12,6 +12,7 @@
 ### Fixed
 
 - 设备类错误（`device_not_found` / `device_offline` / `no_device` 等）后面板不再泄漏旧 WebSocket：旧连接会关闭，15 秒自动重试只保留一条连接。
+- 网络调试设备（`host:port`）掉线自愈：WS 升级前先 `adb connect`；「重置」在没有活动流时也会 `adb connect`（面板记住 hello 返回的真实 serial，`tab.serial` 为空也能定位设备）。此前设备掉线后点重置只会提示「已清空日志」，不会把设备拉回来。
 
 ## [0.3.0] - 2026-12-12
 
