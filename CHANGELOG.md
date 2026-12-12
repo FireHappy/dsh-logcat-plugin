@@ -6,6 +6,7 @@
 
 ### Added
 
+- 快捷键 `⌘R`（Windows/Linux `Ctrl+R`）重置 logcat：在面板内拦截浏览器刷新，改为清空并从头重读设备缓冲。
 - 「重置 logcat」按钮（对齐 Android Studio 的 Restart logcat）：日志操作行最右；网络设备先 `adb connect` 拉回，再清空面板与宿主尾缓冲、重启核并从设备缓冲从头重读（不带 `--since`）；`POST /remote/logcat/reset` → `{ok, connected, reset}`。
 
 ### Fixed
