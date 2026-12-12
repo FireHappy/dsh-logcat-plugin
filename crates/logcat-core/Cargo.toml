@@ -1,0 +1,15 @@
+[package]
+name = "logcat-core"
+version = "0.1.0"
+edition = "2021"
+description = "DSH logcat core: adb devices + threadtime stream as NDJSON (sidecar contract v1)"
+license = "MIT"
+
+[[bin]]
+name = "logcat-core"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

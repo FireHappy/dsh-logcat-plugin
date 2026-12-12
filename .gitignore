@@ -1,5 +1,4 @@
 target/
-crates/**/logcat-core
 node_modules/
 .DS_Store
 *.log

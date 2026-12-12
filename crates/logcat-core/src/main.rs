@@ -1,0 +1,505 @@
+//! dsh-logcat-plugin 的 Rust 日志核（sidecar 契约 v1）。
+//!
+//! 三个子命令，stdout 全是 NDJSON（一行一个 JSON 对象），stderr 是人类可读诊断：
+//!
+//! ```text
+//! logcat-core devices
+//!   → {"type":"devices","adb":{"path":…,"version":…},"list":[{"serial","state","model","product"}]}
+//! logcat-core stream --serial <S> [--level <L>] [--pid <P>]
+//!   → 每条日志一行：{"time":"MM-DD HH:MM:SS.mmm","pid":…,"tid":…,"level":"I","tag":…,"msg":…}
+//!     兜底行：{"raw":"…"}（没有 threadtime 前缀且无上一条可并入）
+//!     错误帧：{"type":"error","code":…,"message":…}
+//! logcat-core clear --serial <S>
+//!   → 无输出（执行 adb logcat -b all -c）
+//! ```
+//!
+//! 退出码（契约 §1）：`0` 正常 / `2` adb 不可用或参数非法 / `3` 设备异常。
+//!
+//! 设计约束：
+//! - 只依赖标准库（零第三方 crate），构建快、分发单二进制；
+//! - `adb` 只从 PATH 找，不内置、不下载（契约 §3.4 `adb_missing`）；
+//! - 不用 shell 拼命令（路径含空格也安全）；
+//! - 续行（无 threadtime 前缀的堆栈行）并入上一条 `msg`，保证「一行 = 一条日志」。
+
+use std::io::{self, BufRead, BufReader, Write};
+use std::process::{Command, ExitCode, Stdio};
+use std::thread;
+
+/// 当前契约版本里唯一的 streamId（宿主 M1 单流）。
+const STREAM_ID: &str = "s1";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("devices") => devices_main(),
+        Some("stream") => stream_main(&args[1..]),
+        Some("clear") => clear_main(&args[1..]),
+        _ => {
+            eprintln!("usage: logcat-core devices | stream --serial <S> [--level <L>] [--pid <P>] | clear --serial <S>");
+            ExitCode::from(2)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 小工具：JSON 转义 / 错误帧 / adb 调用
+// ---------------------------------------------------------------------------
+
+/// JSON 字符串转义（核输出只拼字符串，不引第三方序列化库）。
+fn json_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 8);
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// 输出协议错误帧（契约 §3.4）。
+fn emit_error(code: &str, message: &str) {
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    let _ = writeln!(
+        out,
+        "{{\"type\":\"error\",\"code\":\"{}\",\"message\":\"{}\",\"streamId\":\"{}\"}}",
+        json_escape(code),
+        json_escape(message),
+        STREAM_ID
+    );
+}
+
+/// 跑一次 adb 并收输出。`Err` 表示 adb 起不来（NotFound 等）。
+fn run_adb(args: &[&str]) -> io::Result<std::process::Output> {
+    Command::new("adb").args(args).output()
+}
+
+/// 把 io 错误归类成契约错误码。
+fn adb_error_code(error: &io::Error) -> &'static str {
+    if error.kind() == io::ErrorKind::NotFound {
+        "adb_missing"
+    } else {
+        "adb_start_failed"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// devices
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct DeviceInfo {
+    serial: String,
+    state: String,
+    model: String,
+    product: Option<String>,
+}
+
+/// 解析 `adb devices -l` 输出：首列 serial、次列 state、`model:` 属性补型号。
+fn parse_devices(text: &str) -> Vec<DeviceInfo> {
+    let mut devices = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with("List of devices") || line.starts_with("* ") {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(serial) = parts.next() else { continue };
+        let Some(state) = parts.next() else { continue };
+        let mut model = String::new();
+        let mut product = None;
+        for attr in parts {
+            if let Some(value) = attr.strip_prefix("model:") {
+                model = value.to_string();
+            } else if let Some(value) = attr.strip_prefix("product:") {
+                product = Some(value.to_string());
+            }
+        }
+        devices.push(DeviceInfo {
+            serial: serial.to_string(),
+            state: state.to_string(),
+            model,
+            product,
+        });
+    }
+    devices
+}
+
+/// `adb version` 里的 path / version（失败返回空字段）。
+fn adb_version_info() -> (String, String) {
+    let Ok(output) = run_adb(&["version"]) else {
+        return (String::new(), String::new());
+    };
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    let mut path = String::new();
+    let mut version = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("Installed as ") {
+            path = rest.to_string();
+        } else if let Some(rest) = line.strip_prefix("Android Debug Bridge version ") {
+            version = rest.to_string();
+        }
+    }
+    (path, version)
+}
+
+fn devices_main() -> ExitCode {
+    let output = match run_adb(&["devices", "-l"]) {
+        Ok(output) => output,
+        Err(error) => {
+            emit_error(adb_error_code(&error), &error.to_string());
+            return ExitCode::from(2);
+        }
+    };
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        emit_error("adb_start_failed", &format!("adb devices exited with {:?}: {}", output.status.code(), detail));
+        return ExitCode::from(2);
+    }
+
+    let mut devices = parse_devices(&String::from_utf8_lossy(&output.stdout));
+    // model 缺失时按契约补 `getprop ro.product.model`；失败置空，不阻塞列表。
+    for device in devices.iter_mut() {
+        if device.state == "device" && device.model.is_empty() {
+            if let Ok(output) = run_adb(&["-s", &device.serial, "shell", "getprop", "ro.product.model"]) {
+                let model = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !model.is_empty() {
+                    device.model = model;
+                }
+            }
+        }
+    }
+
+    let (adb_path, adb_version) = adb_version_info();
+    let list = devices
+        .iter()
+        .map(|device| {
+            let product = match &device.product {
+                Some(product) => format!(",\"product\":\"{}\"", json_escape(product)),
+                None => String::new(),
+            };
+            format!(
+                "{{\"serial\":\"{}\",\"state\":\"{}\",\"model\":\"{}\"{}}}",
+                json_escape(&device.serial),
+                json_escape(&device.state),
+                json_escape(&device.model),
+                product
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    let _ = writeln!(
+        out,
+        "{{\"type\":\"devices\",\"adb\":{{\"path\":\"{}\",\"version\":\"{}\"}},\"list\":[{}]}}",
+        json_escape(&adb_path),
+        json_escape(&adb_version),
+        list
+    );
+    ExitCode::SUCCESS
+}
+
+// ---------------------------------------------------------------------------
+// stream
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct LogLine {
+    time: String,
+    pid: u32,
+    tid: u32,
+    level: char,
+    tag: String,
+    msg: String,
+}
+
+/// threadtime 行解析：`MM-DD HH:MM:SS.mmm  PID  TID L TAG: msg`。
+/// 返回 `None` 表示没有 threadtime 前缀（续行 / 兜底行）。
+fn parse_threadtime(line: &str) -> Option<LogLine> {
+    let bytes = line.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    let fixed_time = (0..18).all(|i| match i {
+        2 => bytes[i] == b'-',
+        5 => bytes[i] == b' ',
+        8 | 11 => bytes[i] == b':',
+        14 => bytes[i] == b'.',
+        _ => bytes[i].is_ascii_digit(),
+    });
+    if !fixed_time || bytes[18] != b' ' {
+        return None;
+    }
+    let time = line[..18].to_string();
+
+    // 依次取 pid / tid / level，剩余部分为 `tag: msg`（字段间可能多空格对齐）。
+    let (pid, rest) = take_field(&line[19..])?;
+    let (tid, rest) = take_field(rest)?;
+    let (level_field, rest) = take_field(rest)?;
+    let level = level_field.chars().next()?;
+    let (tag, msg) = match rest.split_once(": ") {
+        Some((tag, msg)) => (tag.trim().to_string(), msg.to_string()),
+        None => (String::new(), rest.trim_start().to_string()),
+    };
+
+    Some(LogLine {
+        time,
+        pid: pid.parse().ok()?,
+        tid: tid.parse().ok()?,
+        level,
+        tag,
+        msg,
+    })
+}
+
+/// 取一段以空白开头的字段：返回 (token, 剩余部分)。
+fn take_field(source: &str) -> Option<(&str, &str)> {
+    let source = source.trim_start_matches(' ');
+    if source.is_empty() {
+        return None;
+    }
+    let end = source.find(' ').unwrap_or(source.len());
+    Some((&source[..end], &source[end..]))
+}
+
+/// 级别过滤权重（V1 只做 V|D|I|W|E|F；未知按 I 处理但不过滤）。
+fn level_rank(level: char) -> Option<u8> {
+    match level.to_ascii_uppercase() {
+        'V' => Some(0),
+        'D' => Some(1),
+        'I' => Some(2),
+        'W' => Some(3),
+        'E' => Some(4),
+        'F' => Some(5),
+        _ => None,
+    }
+}
+
+fn write_log_line<W: Write>(out: &mut W, line: &LogLine) -> io::Result<()> {
+    writeln!(
+        out,
+        "{{\"time\":\"{}\",\"pid\":{},\"tid\":{},\"level\":\"{}\",\"tag\":\"{}\",\"msg\":\"{}\"}}",
+        json_escape(&line.time),
+        line.pid,
+        line.tid,
+        line.level,
+        json_escape(&line.tag),
+        json_escape(&line.msg)
+    )
+}
+
+fn write_raw_line<W: Write>(out: &mut W, raw: &str) -> io::Result<()> {
+    writeln!(out, "{{\"raw\":\"{}\"}}", json_escape(raw))
+}
+
+/// 设备状态查询结果。
+enum DeviceLookup {
+    AdbMissing,
+    Missing,
+    Offline,
+    Unauthorized,
+    Online,
+}
+
+fn lookup_device(serial: &str) -> DeviceLookup {
+    let output = match run_adb(&["devices", "-l"]) {
+        Ok(output) => output,
+        Err(_) => return DeviceLookup::AdbMissing,
+    };
+    let devices = parse_devices(&String::from_utf8_lossy(&output.stdout));
+    match devices.iter().find(|device| device.serial == serial) {
+        None => DeviceLookup::Missing,
+        Some(device) => match device.state.as_str() {
+            "device" => DeviceLookup::Online,
+            "offline" => DeviceLookup::Offline,
+            "unauthorized" => DeviceLookup::Unauthorized,
+            _ => DeviceLookup::Offline,
+        },
+    }
+}
+
+fn stream_main(args: &[String]) -> ExitCode {
+    let mut serial = String::new();
+    let mut min_level = 0u8;
+    let mut pid_filter: Option<u32> = None;
+
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--serial" => {
+                if let Some(value) = args.get(index + 1) {
+                    serial = value.clone();
+                }
+                index += 1;
+            }
+            "--level" => {
+                if let Some(value) = args.get(index + 1).and_then(|value| value.chars().next()) {
+                    min_level = level_rank(value).unwrap_or(0);
+                }
+                index += 1;
+            }
+            "--pid" => {
+                pid_filter = args.get(index + 1).and_then(|value| value.parse().ok());
+                index += 1;
+            }
+            other => eprintln!("logcat-core: ignoring unknown argument {:?}", other),
+        }
+        index += 1;
+    }
+
+    if serial.is_empty() {
+        emit_error("bad_request", "--serial is required");
+        return ExitCode::from(2);
+    }
+
+    match lookup_device(&serial) {
+        DeviceLookup::AdbMissing => {
+            emit_error("adb_missing", "adb not found in PATH");
+            return ExitCode::from(2);
+        }
+        DeviceLookup::Missing => {
+            emit_error("device_not_found", &format!("device {} not found in adb devices", serial));
+            return ExitCode::from(3);
+        }
+        DeviceLookup::Offline => {
+            emit_error("device_offline", &format!("device {} is offline", serial));
+            return ExitCode::from(3);
+        }
+        DeviceLookup::Unauthorized => {
+            emit_error("device_unauthorized", &format!("device {} is unauthorized", serial));
+            return ExitCode::from(3);
+        }
+        DeviceLookup::Online => {}
+    }
+
+    let child = Command::new("adb")
+        .args(["-s", &serial, "logcat", "-v", "threadtime"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(error) => {
+            emit_error(adb_error_code(&error), &error.to_string());
+            return ExitCode::from(2);
+        }
+    };
+
+    // stderr 只是诊断：原样转发到核的 stderr，宿主记日志不解析。
+    if let Some(stderr) = child.stderr.take() {
+        thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                eprintln!("{}", line);
+            }
+        });
+    }
+
+    let stdout_source = child.stdout.take();
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    let mut pending: Option<LogLine> = None;
+
+    if let Some(source) = stdout_source {
+        for line in BufReader::new(source).lines() {
+            let Ok(line) = line else { break };
+            let line = line.trim_end_matches('\r');
+            if line.is_empty() {
+                continue;
+            }
+            if let Some(parsed) = parse_threadtime(line) {
+                // 上一条日志已经完整，先按过滤规则输出。
+                if let Some(previous) = pending.take() {
+                    if should_emit(&previous, min_level, pid_filter) {
+                        let _ = write_log_line(&mut out, &previous);
+                    }
+                }
+                pending = Some(parsed);
+            } else if let Some(current) = pending.as_mut() {
+                // 续行（堆栈等）并入上一条 msg。
+                current.msg.push('\n');
+                current.msg.push_str(line);
+            } else {
+                let _ = write_raw_line(&mut out, line);
+            }
+        }
+    }
+    if let Some(previous) = pending {
+        if should_emit(&previous, min_level, pid_filter) {
+            let _ = write_log_line(&mut out, &previous);
+        }
+    }
+    let _ = out.flush();
+
+    match child.wait() {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => {
+            emit_error("unexpected_eof", &format!("adb logcat exited with {:?}", status.code()));
+            ExitCode::from(3)
+        }
+        Err(error) => {
+            emit_error("unexpected_eof", &error.to_string());
+            ExitCode::from(3)
+        }
+    }
+}
+
+/// 级别与 pid 过滤（服务端预过滤，契约 §2）。
+fn should_emit(line: &LogLine, min_level: u8, pid_filter: Option<u32>) -> bool {
+    if let Some(pid) = pid_filter {
+        if line.pid != pid {
+            return false;
+        }
+    }
+    if let Some(rank) = level_rank(line.level) {
+        if rank < min_level {
+            return false;
+        }
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// clear
+// ---------------------------------------------------------------------------
+
+fn clear_main(args: &[String]) -> ExitCode {
+    let mut serial = String::new();
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--serial" {
+            if let Some(value) = args.get(index + 1) {
+                serial = value.clone();
+            }
+            index += 1;
+        }
+        index += 1;
+    }
+    if serial.is_empty() {
+        eprintln!("logcat-core clear: --serial is required");
+        return ExitCode::from(2);
+    }
+    match Command::new("adb")
+        .args(["-s", &serial, "logcat", "-b", "all", "-c"])
+        .status()
+    {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => {
+            eprintln!("logcat-core clear: adb exited with {:?}", status.code());
+            ExitCode::from(3)
+        }
+        Err(error) => {
+            eprintln!("logcat-core clear: {}", error);
+            ExitCode::from(2)
+        }
+    }
+}
