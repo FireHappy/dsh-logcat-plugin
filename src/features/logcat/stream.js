@@ -1,0 +1,358 @@
+/**
+ * 日志流宿主侧适配：spawn `logcat-core stream --serial <S>`，把核的逐行 NDJSON
+ * 组装成契约 §3.1 的批量 `lines` 帧，并维护宿主尾缓冲（≤2000 行）与 seq。
+ *
+ * 一条 hub = 一个 serial 的流（串行化单例由 lib/index.js 的 Map 保证）：
+ *   - 第一个 WS 订阅者出现时 spawn 核（懒启动，面板没连就不占 adb）；
+ *   - 新订阅者先收 hello（contract/streamId/latestSeq/backfill），再收 lines；
+ *   - `clear()` 只清宿主尾缓冲并广播 `cleared`，不 spawn `logcat-core clear`（不动设备）；
+ *   - `stop()` 杀子进程、清定时器；dispose 由 lib/index.js 的 fiber effect 调。
+ *
+ * 本模块不处理 HTTP/WebSocket 升级与鉴权，只面对 `ws` 形状的对象（send/on/off/readyState）。
+ */
+
+import { spawn as nodeSpawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+
+import {
+  CONTRACT_VERSION,
+  FLUSH_INTERVAL_MS,
+  FLUSH_LINES,
+  MAX_BUFFERED_BYTES,
+  MAX_FRAME_LINES,
+  MAX_TAIL_LINES,
+  parseCoreLine,
+  toContractLine,
+} from './protocol.js'
+
+/**
+ * @typedef {object} StreamHub
+ * @property {(ws: object) => () => void} subscribe 挂一个新 WS 订阅者，返回取消函数
+ * @property {(ws: object) => void} unsubscribe 移除订阅者（清理 message 监听）
+ * @property {() => boolean} clear 清宿主尾缓冲并广播 cleared
+ * @property {() => void} stop 杀子进程并清定时器（幂等）
+ * @property {() => {streamId: string, serial: string, state: string, seq: number, subscribers: number}} stats
+ */
+
+/**
+ * @param {{
+ *   spawnImpl?: typeof import('node:child_process').spawn,
+ *   corePath: string,
+ *   serial: string,
+ *   streamId?: string,
+ *   logger?: { info?: Function, warn?: Function, error?: Function },
+ *   now?: () => Date,
+ *   flushMs?: number,
+ *   flushLines?: number,
+ *   maxFrameLines?: number,
+ *   tailLimit?: number,
+ *   maxBufferedBytes?: number,
+ * }} options
+ * @returns {StreamHub}
+ */
+export function createStreamHub(options) {
+  const {
+    spawnImpl = nodeSpawn,
+    corePath,
+    serial,
+    streamId = 's1',
+    logger,
+    now = () => new Date(),
+    flushMs = FLUSH_INTERVAL_MS,
+    flushLines = FLUSH_LINES,
+    maxFrameLines = MAX_FRAME_LINES,
+    tailLimit = MAX_TAIL_LINES,
+    maxBufferedBytes = MAX_BUFFERED_BYTES,
+  } = options ?? {}
+
+  /** @type {Set<object>} */
+  const subscribers = new Set()
+  /** @type {Map<object, (data: unknown, isBinary?: boolean) => void>} */
+  const messageHandlers = new Map()
+
+  /** @type {import('node:child_process').ChildProcess | null} */
+  let child = null
+  /** @type {import('node:readline').Interface | null} */
+  let reader = null
+  /** @type {NodeJS.Timeout | null} */
+  let flushTimer = null
+
+  /** 待 flush 的契约行（按到达顺序）。 */
+  let pending = []
+  /** 宿主尾缓冲：最近 ≤tailLimit 行，供 hello.backfill 使用。 */
+  let tail = []
+  /** 该流内最后一行序号，从 1 开始（契约 §3.1）。 */
+  let seq = 0
+  /** 宿主因背压累计丢弃的行数（契约 §3.1 的 dropped，累计值）。 */
+  let dropped = 0
+  /** idle | connecting | streaming | stopped | error */
+  let state = 'idle'
+
+  const log = (level, message) => {
+    try {
+      logger?.[level]?.(message)
+    } catch {
+      // 日志失败不影响数据通道
+    }
+  }
+
+  /** @param {object} ws @param {unknown} frame */
+  function send(ws, frame) {
+    // 1 === WebSocket.OPEN（数值避免依赖 ws 实例常量，mock 也能用）
+    if (ws?.readyState !== 1 || typeof ws.send !== 'function') return false
+    try {
+      ws.send(JSON.stringify(frame))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** @param {unknown} frame */
+  function broadcast(frame) {
+    for (const ws of subscribers) send(ws, frame)
+  }
+
+  function trimTail() {
+    if (tail.length > tailLimit) tail = tail.slice(tail.length - tailLimit)
+  }
+
+  /**
+   * 把待发队列按单帧上限切块后 flush。
+   * 每次 flush 可能发出多帧（突发大量行时），每帧 seq 是该帧最后一行的序号。
+   */
+  function flush() {
+    if (pending.length === 0) return
+    while (pending.length > 0) {
+      const chunk = pending.splice(0, maxFrameLines)
+      tail.push(...chunk)
+      trimTail()
+      // 该帧最后一行的序号 = 已收总行数 - 尚未 flush 的行数（多帧 flush 时逐帧推进）。
+      const frameSeq = seq - pending.length
+      let anySkipped = false
+      for (const ws of subscribers) {
+        if (ws?.readyState !== 1) continue
+        if (typeof ws.bufferedAmount === 'number' && ws.bufferedAmount > maxBufferedBytes) {
+          // 慢消费者：跳过本帧，累计 dropped（下一帧带出）。
+          anySkipped = true
+          continue
+        }
+        send(ws, { type: 'lines', streamId, seq: frameSeq, lines: chunk, dropped })
+      }
+      if (anySkipped) dropped += chunk.length
+    }
+  }
+
+  function ensureFlushTimer() {
+    if (flushTimer !== null) return
+    flushTimer = setInterval(flush, flushMs)
+    flushTimer.unref?.()
+  }
+
+  function clearFlushTimer() {
+    if (flushTimer === null) return
+    clearInterval(flushTimer)
+    flushTimer = null
+  }
+
+  /** @param {string} line */
+  function ingest(line) {
+    const parsed = parseCoreLine(line)
+    if (parsed === null) {
+      log('warn', `dsh-logcat-plugin: ignoring malformed logcat-core line: ${String(line).slice(0, 200)}`)
+      return
+    }
+    if (parsed.type === 'error') {
+      // 核的 error 帧（契约 §3.4）原样转发并补 streamId。
+      broadcast({
+        type: 'error',
+        code: typeof parsed.code === 'string' ? parsed.code : 'unexpected_eof',
+        message: typeof parsed.message === 'string' ? parsed.message : 'logcat-core error',
+        streamId,
+      })
+      state = 'error'
+      return
+    }
+    if (parsed.type === 'lines' && Array.isArray(parsed.lines)) {
+      // 兼容核未来直接按契约 §3.1 批量输出的情况。
+      for (const line of parsed.lines) {
+        seq += 1
+        pending.push(toContractLine(line, now()))
+      }
+    } else {
+      seq += 1
+      pending.push(toContractLine(parsed, now()))
+    }
+    if (pending.length >= flushLines) flush()
+  }
+
+  /** 懒启动核；重复调用幂等。 */
+  function start() {
+    if (child !== null || state === 'stopped' || state === 'error') return
+    state = 'connecting'
+    let spawned
+    try {
+      // 契约 §1：不用 shell；stderr 是诊断，宿主只记日志不解析。
+      spawned = spawnImpl(corePath, ['stream', '--serial', serial], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (error) {
+      state = 'error'
+      broadcast({
+        type: 'error',
+        code: 'adb_start_failed',
+        message: error instanceof Error ? error.message : String(error),
+        streamId,
+      })
+      return
+    }
+
+    child = spawned
+    child.stderr?.on?.('data', (chunk) => {
+      const text = chunk.toString('utf8').trim()
+      if (text) log('warn', `logcat-core[${serial}]: ${text}`)
+    })
+    child.on?.('error', (error) => {
+      // spawn 失败（如二进制缺失）不保证触发 close，这里兜底。
+      state = 'error'
+      broadcast({
+        type: 'error',
+        code: 'adb_start_failed',
+        message: error instanceof Error ? error.message : String(error),
+        streamId,
+      })
+    })
+    child.on?.('close', (code, signal) => {
+      // stop() 主动杀的进程不当作异常。
+      if (state === 'stopped') return
+      flush()
+      state = code === 0 ? 'stopped' : 'error'
+      if (code !== 0) {
+        broadcast({
+          type: 'error',
+          code: 'unexpected_eof',
+          message: `logcat-core exited with code ${code}${signal ? ` (${signal})` : ''}`,
+          streamId,
+        })
+      }
+      clearFlushTimer()
+      reader?.close?.()
+      reader = null
+      child = null
+    })
+
+    if (child.stdout) {
+      reader = createInterface({ input: child.stdout })
+      reader.on('line', ingest)
+    }
+    state = 'streaming'
+    ensureFlushTimer()
+  }
+
+  /**
+   * 新订阅者：先 hello（带当前 seq + 尾缓冲），再确保核已启动。
+   * @param {object} ws
+   * @returns {() => void} 取消订阅
+   */
+  function subscribe(ws) {
+    if (state === 'stopped') {
+      // hub 一旦 stop 不再接受新连接（lib 会从 Map 移除后重建）。
+      return () => {}
+    }
+    send(ws, {
+      type: 'hello',
+      contract: CONTRACT_VERSION,
+      streamId,
+      serial,
+      latestSeq: seq,
+      backfill: tail.slice(),
+    })
+    subscribers.add(ws)
+
+    const onMessage = (data, isBinary) => {
+      if (isBinary) return
+      let message
+      try {
+        message = JSON.parse(data.toString('utf8'))
+      } catch {
+        return
+      }
+      if (message?.type === 'ping') send(ws, { type: 'pong' })
+      // `pause` 是面板侧行为（契约 §5），宿主忽略。
+    }
+    messageHandlers.set(ws, onMessage)
+    ws?.on?.('message', onMessage)
+
+    start()
+    return () => unsubscribe(ws)
+  }
+
+  /** @param {object} ws */
+  function unsubscribe(ws) {
+    subscribers.delete(ws)
+    const onMessage = messageHandlers.get(ws)
+    if (onMessage !== undefined) {
+      ws?.off?.('message', onMessage)
+      messageHandlers.delete(ws)
+    }
+  }
+
+  /** 清宿主尾缓冲（含待 flush 的旧行）并广播 cleared；不碰设备。 */
+  function clear() {
+    tail = []
+    pending = []
+    broadcast({ type: 'cleared', streamId })
+    return true
+  }
+
+  /** 杀子进程、清定时器；幂等。 */
+  function stop() {
+    const wasRunning = child !== null
+    state = 'stopped'
+    clearFlushTimer()
+    pending = []
+    reader?.close?.()
+    reader = null
+    subscribers.clear()
+    messageHandlers.clear()
+
+    const proc = child
+    child = null
+    if (proc === null) return
+    if (wasRunning) {
+      let exited = false
+      proc.once?.('close', () => {
+        exited = true
+      })
+      try {
+        proc.kill?.('SIGTERM')
+      } catch {
+        // 已退出
+      }
+      // 契约 §1：5s 未退再 SIGKILL。
+      const killer = setTimeout(() => {
+        if (exited) return
+        try {
+          proc.kill?.('SIGKILL')
+        } catch {
+          // 忽略
+        }
+      }, 5000)
+      killer.unref?.()
+    }
+  }
+
+  return {
+    subscribe,
+    unsubscribe,
+    clear,
+    stop,
+    stats: () => ({
+      streamId,
+      serial,
+      state,
+      seq,
+      subscribers: subscribers.size,
+    }),
+  }
+}

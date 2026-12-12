@@ -71,6 +71,8 @@ adb 不可用：`{"type":"error","code":"adb_missing","message":"adb not found i
 | `device_unauthorized` | 未授权 USB 调试 |
 | `stream_already_running` | 同 serial 已有流（宿主返回已有 streamId，幂等） |
 | `unexpected_eof` | 流进程意外退出 |
+| `core_missing` | 找不到 Rust 核二进制（M1 `devices`/`stream` 子进程 spawn ENOENT） |
+| `core_failed` | Rust 核进程非零退出或输出不可解析（M1） |
 | `bad_request` | 参数非法 |
 
 ### 3.5 心跳
@@ -82,16 +84,16 @@ adb 不可用：`{"type":"error","code":"adb_missing","message":"adb not found i
 | 方法 | 路径 | 请求 | 响应 |
 |---|---|---|---|
 | GET | `/remote/logcat/devices` | — | `{ok:true, adb, devices:[…]}` |
-| POST | `/remote/logcat/start` | `{serial, level?}` | `{ok:true, streamId}`；已存在则返回原 streamId |
-| POST | `/remote/logcat/stop` | `{streamId \| serial}` | `{ok:true}` |
-| POST | `/remote/logcat/clear` | `{streamId?}` | `{ok:true}`（清尾缓冲并通知面板清 UI，不动设备） |
+| POST | `/remote/logcat/start` | `{serial, level?}` | **M1 预留**：由 WS `?serial=` 升级自动起流，此路由未注册（V2 补） |
+| POST | `/remote/logcat/stop` | `{streamId \| serial}` | **M1 预留**：随 WS 最后一个订阅者断开自动停（V2 补显式停止） |
+| POST | `/remote/logcat/clear` | `{streamId?}` | `{ok:true}`（清尾缓冲并广播 `{"type":"cleared"}`，不动设备） |
 | GET | `/remote/logcat/health` | — | `{ok:true, version, streams:[{streamId,serial,state,seq}]}` |
 
-错误统一 `{ok:false, code, message}`，HTTP 状态码：`400 bad_request` / `404 stream_not_found` / `409 stream_exists` / `503 adb_missing`。
+错误统一 `{ok:false, code, message}`，HTTP 状态码：`400 bad_request` / `404 stream_not_found`（clear 未知 streamId）/ `409 stream_exists` / `503 core_missing|core_failed`（devices 失败）。
 
 ## 5. 面板 WebSocket
 
-`GET /remote/logcat/stream?streamId=<sid>&from=<seq?>`
+`GET /remote/logcat/stream?serial=<S>&from=<seq?>`（M1 实现用 `serial`；`streamId` 由服务端分配，`from` 预留给 V2 增量补齐）。
 
 - **鉴权（DSH 插件形态）**：HTTP 路由与 WS 升级共用**同一道 admission**：
   `ctx.connection.requestRejection(req)` 返回 `undefined` = 放行；返回 `401` / `403`

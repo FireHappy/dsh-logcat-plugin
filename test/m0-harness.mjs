@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 /**
- * M0 通道 spike 的本地 harness（零第三方依赖的客户端；服务端用插件自身的 ws）。
+ * M1 通道 harness（零第三方依赖；服务端用插件自身的 ws，客户端用 node 内置字节级实现）。
  *
  * 做的事：
  *   1. 用 mock ctx（inject / effect / webServer / connection）加载 lib/index.js，断言插件
- *      注册了 GET /remote/logcat/health 与 WS /remote/logcat/stream，且声明了
- *      webServer + connection 两个注入依赖。
- *   2. 起真实 node:http 服务挂上插件的 handler，验证 health JSON（含 version）。
- *   3. 手写最小 RFC 6455 客户端完成 Upgrade 握手（自己校验 Sec-WebSocket-Accept），
- *      验证 101 + hello 帧 + 首帧 lines（200 行、字段按契约 §3.1）+ ping/pong。
- *   4. 鉴权门用例：
- *      a) connection.requestRejection 返回拒绝 → HTTP health 401/403 JSON；
- *      b) 拒绝时 WS 升级不返回 101（连接被 destroy）；
- *      c) requestRejection 放行 → 即使 Host 是恶意值也放行（以 connection 为准）；
- *      d) ctx.connection 缺失 → Host 回环放行、非回环/缺 Host 拒绝；
- *      另含 connection 非函数对象、requestRejection 抛异常（fail closed）等边界。
+ *      声明 webServer + connection 注入、无 default 导出，并注册 health / devices / clear
+ *      三条 HTTP 路由与 stream 升级路由。
+ *   2. 起真实 node:http 服务挂上插件 handler，用**假核**（模拟 logcat-core 的
+ *      `devices` / `stream` 子命令）验证：
+ *        - health JSON（version + streams）；
+ *        - devices 成功 / 核缺失 / 核失败 / 非法输出 / 405；
+ *        - 真实流 hello（contract v1 / streamId s1 / latestSeq 0 / backfill []）、
+ *          lines 帧（seq 单调、字段按契约 §3.1、200 行收满、dropped 0）、ping/pong；
+ *        - 第二个订阅者复用同一 hub（不重复 spawn 核）并拿到 hello.backfill；
+ *        - POST clear 广播 cleared（两个订阅者都收到）且不 spawn 核 clear、不杀核；
+ *        - WS 缺 serial → error 帧 + close 1008。
+ *   3. 鉴权门用例：connection.requestRejection 的 401/403/放行/抛异常；connection 缺失
+ *      时 Host 回环白名单；WS 与 HTTP 同一道门。
+ *   4. teardown：dispose 注销路由、停流并杀核子进程。
  *
- * 客户端只用 node 内置模块，不 import ws；服务端由 lib/index.js 自己 import。
+ * 假核让 harness 不依赖 adb、真设备或 Rust 构建；本机实测走真实核的冒烟命令见
+ * docs/sidecar-contract.md / task-5 回执。
  *
  * 用法：node test/m0-harness.mjs
  * 退出码：0 全 PASS；1 有 FAIL。
@@ -27,17 +31,16 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import net from 'node:net'
 import { readFileSync } from 'node:fs'
-import { once } from 'node:events'
+import { EventEmitter, once } from 'node:events'
+import { PassThrough } from 'node:stream'
 
 import {
   PLUGIN_VERSION,
   admitRequest,
   apply,
   connectionServiceOf,
-  formatThreadTime,
   inject,
   isLocalRequest,
-  makeFakeLine,
   name,
 } from '../lib/index.js'
 import * as pluginModule from '../lib/index.js'
@@ -58,16 +61,7 @@ function record(ok, label, error) {
   }
 }
 
-function check(label, fn) {
-  try {
-    fn()
-    record(true, label)
-  } catch (error) {
-    record(false, label, error)
-  }
-}
-
-async function checkAsync(label, fn) {
+async function check(label, fn) {
   try {
     await fn()
     record(true, label)
@@ -76,6 +70,8 @@ async function checkAsync(label, fn) {
   }
 }
 
+const checkAsync = check
+
 // ---------------------------------------------------------------------------
 // mock ctx：cordis Context 的最小可观测替身
 // ---------------------------------------------------------------------------
@@ -83,7 +79,6 @@ async function checkAsync(label, fn) {
 /**
  * @param {{ connection?: unknown }} [options]
  *   `connection` 只在显式传入时挂到 ctx 上；不传 = "该宿主没有 connection 服务"。
- *   mock 的 requestRejection 行为由调用方给的函数决定（可控返回值/抛错）。
  */
 function createMockCtx(options = {}) {
   const effects = []
@@ -118,10 +113,7 @@ function createMockCtx(options = {}) {
       error() {},
     },
     webServer,
-    /**
-     * cordis 的 inject 语义：依赖就绪时回调。
-     * mock 里 webServer 总是就绪，所以同步调用以保持断言线性。
-     */
+    /** cordis 的 inject 语义：依赖就绪时回调。mock 里 webServer 恒就绪。 */
     inject(deps, callback) {
       assert.ok(Array.isArray(deps), 'inject 需要 deps 数组')
       callback(ctx)
@@ -134,6 +126,128 @@ function createMockCtx(options = {}) {
   if (Object.hasOwn(options, 'connection')) ctx.connection = options.connection
 
   return { ctx, effects, warnings, routes, upgrades }
+}
+
+// ---------------------------------------------------------------------------
+// 假核：模拟 logcat-core 的 `devices` / `stream` 子命令（不依赖 adb / 真设备 / Rust 构建）
+// ---------------------------------------------------------------------------
+
+const CORE_PATH = '/fake/logcat-core'
+
+const FAKE_DEVICES = [
+  { serial: 'serial:5555', state: 'device', model: 'RG station3', product: 'station3' },
+]
+
+/**
+ * @param {{
+ *   devices?: Array<object>,
+ *   devicesMode?: 'ok' | 'missing' | 'failed' | 'garbage',
+ *   streamLines?: number,
+ *   lineIntervalMs?: number,
+ * }} [options]
+ */
+function createFakeCore(options = {}) {
+  const {
+    devices = FAKE_DEVICES,
+    devicesMode = 'ok',
+    streamLines = 200,
+    lineIntervalMs = 2,
+  } = options
+
+  let streamKilled = false
+  let streamChild = null
+  const invocations = []
+
+  const spawn = (command, args = []) => {
+    invocations.push([command, ...args])
+    const child = new EventEmitter()
+    child.stdout = new PassThrough()
+    child.stderr = new PassThrough()
+    child.kill = (signal = 'SIGTERM') => {
+      if (command === CORE_PATH && args[0] === 'stream') streamKilled = true
+      setImmediate(() => child.emit('close', null, signal))
+      return true
+    }
+
+    const sub = args[0]
+    if (command !== CORE_PATH) {
+      // `adb version`：只用于补齐 adb.path / adb.version。
+      setImmediate(() => {
+        child.stdout.end(
+          'Android Debug Bridge version 1.0.41\n' +
+            'Version 33.0.1-8253317\n' +
+            'Installed as /fake/adb\n',
+        )
+        child.emit('close', 0, null)
+      })
+      return child
+    }
+
+    if (sub === 'devices') {
+      if (devicesMode === 'missing') {
+        setImmediate(() => {
+          const error = new Error('spawn logcat-core ENOENT')
+          error.code = 'ENOENT'
+          child.emit('error', error)
+        })
+        return child
+      }
+      if (devicesMode === 'failed') {
+        setImmediate(() => {
+          child.stderr.end('adb server not running\n')
+          child.emit('close', 1, null)
+        })
+        return child
+      }
+      setImmediate(() => {
+        child.stdout.end(devicesMode === 'garbage' ? 'not json' : JSON.stringify(devices))
+        child.emit('close', 0, null)
+      })
+      return child
+    }
+
+    if (sub === 'stream') {
+      streamChild = child
+      let sent = 0
+      const timer = setInterval(() => {
+        if (streamKilled || sent >= streamLines) {
+          if (sent >= streamLines) clearInterval(timer)
+          return
+        }
+        sent += 1
+        child.stdout.write(
+          `${JSON.stringify({
+            id: sent,
+            time: '01-01 00:00:00.000',
+            pid: 100 + sent,
+            tid: 200 + sent,
+            level: 'info',
+            tag: `TAG_${sent}`,
+            msg: `line ${sent}`,
+          })}\n`,
+        )
+      }, lineIntervalMs)
+      timer.unref?.()
+      child.on('close', () => clearInterval(timer))
+      // 真 logcat 流不会自己结束：这里保持 stdout 打开，直到 hub.stop() 杀进程。
+      return child
+    }
+
+    // 未知子命令：按失败处理，暴露误用。
+    setImmediate(() => child.emit('close', 2, null))
+    return child
+  }
+
+  return {
+    spawn,
+    invocations,
+    get streamChild() {
+      return streamChild
+    },
+    get streamKilled() {
+      return streamKilled
+    },
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -177,16 +291,19 @@ async function closeServer(server) {
 
 /** 建一套 mock + apply + 真实服务，返回 { mock 字段, server, port, close }。 */
 async function openScenario(options = {}) {
-  const mock = createMockCtx(options)
-  apply(mock.ctx, {})
+  const { connection, fakeCore = createFakeCore() } = options
+  const mock = createMockCtx(connection === undefined ? {} : { connection })
+  const fake = fakeCore
+  apply(mock.ctx, { spawn: fake.spawn, corePath: CORE_PATH })
   const server = wireServer(mock)
   const port = await listenServer(server)
   return {
     ...mock,
+    fake,
     server,
     port,
     async close() {
-      // dispose 先做：插件 teardown 会关掉定时器与已升级的 socket。
+      // dispose 先做：插件 teardown 会停流、杀核、关已升级的 socket。
       for (const entry of [...mock.effects].reverse()) {
         try {
           entry.dispose()
@@ -216,19 +333,26 @@ async function withScenario(options, fn) {
 /**
  * @param {number} port
  * @param {string} path
- * @param {{ method?: string, host?: string | null }} [options]
+ * @param {{ method?: string, host?: string | null, body?: unknown }} [options]
  *   `host: null` 表示**不发 Host 头**（用于验证缺 Host 被拒）。
  */
-function httpRequest(port, path, { method = 'GET', host = `127.0.0.1:${port}` } = {}) {
+function httpRequest(port, path, { method = 'GET', host = `127.0.0.1:${port}`, body } = {}) {
   return new Promise((resolve, reject) => {
     const omitHost = host === null
+    const payload =
+      body === undefined ? undefined : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
+    const headers = omitHost ? {} : { host }
+    if (payload !== undefined) {
+      headers['content-type'] = 'application/json'
+      headers['content-length'] = String(payload.length)
+    }
     const req = http.request(
       {
         host: '127.0.0.1',
         port,
         path,
         method,
-        headers: omitHost ? {} : { host },
+        headers,
         setHost: !omitHost,
         timeout: 5000,
       },
@@ -246,7 +370,7 @@ function httpRequest(port, path, { method = 'GET', host = `127.0.0.1:${port}` } 
     )
     req.on('timeout', () => req.destroy(new Error('http timeout')))
     req.on('error', reject)
-    req.end()
+    req.end(payload)
   })
 }
 
@@ -471,31 +595,35 @@ async function expectHandshakeRejected(port, options, label) {
 // 主流程
 // ---------------------------------------------------------------------------
 
+const mainFake = createFakeCore()
 const mock = createMockCtx()
-
 const { ctx, effects, routes, upgrades, warnings } = mock
 let httpServer
 let wsClient
+let secondWs
+
+const SERIAL = 'serial:5555'
+const STREAM_PATH_WITH_SERIAL = `/remote/logcat/stream?serial=${encodeURIComponent(SERIAL)}`
 
 try {
   // 1) 导出形状
-  check('导出 name === "dsh-logcat-plugin"', () => assert.equal(name, 'dsh-logcat-plugin'))
-  check('导出 inject 含 webServer 与 connection', () => {
+  await check('导出 name === "dsh-logcat-plugin"', () => assert.equal(name, 'dsh-logcat-plugin'))
+  await check('导出 inject 含 webServer 与 connection', () => {
     assert.ok(Array.isArray(inject))
     assert.ok(inject.includes('webServer'), `inject=${inject.join(',')}`)
     assert.ok(inject.includes('connection'), `inject=${inject.join(',')}`)
   })
-  check('导出 apply 是函数', () => assert.equal(typeof apply, 'function'))
+  await check('导出 apply 是函数', () => assert.equal(typeof apply, 'function'))
   // cordis 若看到 default 导出，会把 default 值当插件对象并忽略具名 inject；
   // 首次真实装载报 "cannot get property webServer without inject" 后删除了 default，这里防回归。
-  check('i) 无 default 导出（cordis 会忽略具名 inject 的回归点）', () => {
+  await check('i) 无 default 导出（cordis 会忽略具名 inject 的回归点）', () => {
     assert.equal('default' in pluginModule, false, `实际存在 default=${typeof pluginModule.default}`)
   })
-  check('PLUGIN_VERSION 与 package.json version 一致', () => {
+  await check('PLUGIN_VERSION 与 package.json version 一致', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
     assert.equal(PLUGIN_VERSION, pkg.version)
   })
-  check('connectionServiceOf：缺失/null/无 requestRejection 都视为无 connection', () => {
+  await check('connectionServiceOf：缺失/null/无 requestRejection 都视为无 connection', () => {
     assert.equal(connectionServiceOf(undefined), undefined)
     assert.equal(connectionServiceOf({}), undefined)
     assert.equal(connectionServiceOf({ connection: null }), undefined)
@@ -515,40 +643,55 @@ try {
   })
 
   // 2) 加载插件（同步注册路由）；主场景 mock 无 connection，走 Host 回退
-  await checkAsync('apply(ctx) 无异常且注册 2 条 route/upgrade', () => {
-    apply(ctx, {})
-    assert.equal(routes.size, 1, `routes=${[...routes.keys()].join(',')}`)
+  await checkAsync('apply(ctx) 无异常且注册 3 条 HTTP route + 1 条 upgrade', () => {
+    apply(ctx, { spawn: mainFake.spawn, corePath: CORE_PATH })
+    assert.equal(routes.size, 3, `routes=${[...routes.keys()].join(',')}`)
     assert.equal(upgrades.size, 1, `upgrades=${[...upgrades.keys()].join(',')}`)
   })
 
-  check('无 connection 时 apply 明确 warn 回退鉴权', () => {
+  await check('无 connection 时 apply 明确 warn 回退鉴权', () => {
     assert.ok(
       warnings.some((message) => /回退|fallback/i.test(message)),
       `warnings=${warnings.join(' | ')}`,
     )
   })
 
-  check('health 路由 kind=exact path=/remote/logcat/health', () => {
+  await check('health 路由 kind=exact path=/remote/logcat/health', () => {
     const route = routes.get('/remote/logcat/health')
     assert.ok(route, 'health 路由未注册')
     assert.equal(route.kind, 'exact')
     assert.equal(route.handler.length, 2, 'handler 应为 (req, res)')
   })
 
-  check('stream 升级路由 path=/remote/logcat/stream', () => {
+  await check('devices 路由 kind=exact path=/remote/logcat/devices', () => {
+    const route = routes.get('/remote/logcat/devices')
+    assert.ok(route, 'devices 路由未注册')
+    assert.equal(route.kind, 'exact')
+    assert.equal(route.handler.length, 2, 'handler 应为 (req, res)')
+  })
+
+  await check('clear 路由 kind=exact path=/remote/logcat/clear', () => {
+    const route = routes.get('/remote/logcat/clear')
+    assert.ok(route, 'clear 路由未注册')
+    assert.equal(route.kind, 'exact')
+    assert.equal(route.handler.length, 2, 'handler 应为 (req, res)')
+  })
+
+  await check('stream 升级路由 path=/remote/logcat/stream', () => {
     const route = upgrades.get('/remote/logcat/stream')
     assert.ok(route, 'stream 升级路由未注册')
     assert.equal(route.handler.length, 3, 'handler 应为 (req, res, head)')
   })
 
-  check('effect 已登记 health/upgrade/teardown 的 disposer', () => {
-    assert.ok(effects.length >= 3, `effects=${effects.length}`)
+  await check('effect 已登记 health/devices/clear/upgrade/teardown 的 disposer', () => {
+    assert.ok(effects.length >= 5, `effects=${effects.length}`)
     assert.ok(effects.every((entry) => typeof entry.dispose === 'function'))
   })
 
   // 3) 起真实 HTTP 服务，挂上插件注册的 handler
   httpServer = wireServer(mock)
   const port = await listenServer(httpServer)
+  const localPath = (path) => `http://127.0.0.1:${port}${path}`
 
   await checkAsync('GET /remote/logcat/health 返回 200 + {ok:true,contract:v1,version,streams:[]}', async () => {
     const response = await httpRequest(port, '/remote/logcat/health')
@@ -569,7 +712,7 @@ try {
     assert.equal(response.status, 403)
   })
 
-  check('缺 Host 在回退分支被拒（isLocalRequest / admitRequest 口径）', () => {
+  await check('缺 Host 在回退分支被拒（isLocalRequest / admitRequest 口径）', () => {
     // HTTP/1.1 缺 Host 会被 Node 的 http server 先回 400，走不到 handler；
     // 这里直接锁 admission 口径：缺 Host ≠ 回环，必须拒绝。
     assert.equal(isLocalRequest({ headers: {} }), false)
@@ -577,7 +720,7 @@ try {
     assert.deepEqual(admitRequest({ headers: {} }, undefined), { allowed: false, status: 403 })
   })
 
-  const handshake = await wsHandshake(port, { host: `localhost:${port}` })
+  const handshake = await wsHandshake(port, { host: `localhost:${port}`, path: STREAM_PATH_WITH_SERIAL })
   wsClient = handshake.client
 
   await checkAsync('WS 升级返回 101 + 正确的 Sec-WebSocket-Accept', async () => {
@@ -590,28 +733,35 @@ try {
     assert.equal(handshake.headers.upgrade?.toLowerCase(), 'websocket')
   })
 
-  await checkAsync('首帧是 hello（contract v1 / streamId s1 / latestSeq 0 / backfill []）', async () => {
+  await checkAsync('首帧是 hello（contract v1 / serial / streamId s1 / latestSeq 0 / backfill []）', async () => {
     const hello = await wsClient.nextJson('hello')
     assert.equal(hello.type, 'hello')
     assert.equal(hello.contract, 'v1')
     assert.equal(hello.streamId, 's1')
+    assert.equal(hello.serial, SERIAL)
     assert.equal(hello.latestSeq, 0)
     assert.deepEqual(hello.backfill, [])
   })
 
-  let firstLines
-  await checkAsync('第二帧是 lines（seq=200 / 200 行 / dropped=0）', async () => {
-    firstLines = await wsClient.nextJson('first lines')
-    assert.equal(firstLines.type, 'lines')
-    assert.equal(firstLines.streamId, 's1')
-    assert.equal(firstLines.seq, 200)
-    assert.equal(firstLines.dropped, 0)
-    assert.equal(firstLines.lines.length, 200)
+  const collected = []
+  await checkAsync('lines 帧：seq 单调递增、累积满 200 行、dropped=0、streamId=s1', async () => {
+    let lastSeq = 0
+    while (collected.length < 200) {
+      const frame = await wsClient.waitFor((f) => f.type === 'lines', 'lines frame')
+      assert.equal(frame.streamId, 's1')
+      assert.ok(frame.seq > lastSeq, `seq 必须单调递增：${lastSeq} -> ${frame.seq}`)
+      lastSeq = frame.seq
+      assert.ok(Array.isArray(frame.lines) && frame.lines.length > 0, 'lines 必须非空')
+      collected.push(...frame.lines)
+      assert.equal(frame.seq, collected.length, `seq 应为累计行数（frame=${frame.seq}, 累计=${collected.length}）`)
+      assert.equal(frame.dropped, 0)
+    }
+    assert.equal(collected.length, 200)
   })
 
   await checkAsync('lines 每行字段严格符合契约 §3.1（t/pid/tid/level/tag/msg）', () => {
     const allowed = new Set(['V', 'D', 'I', 'W', 'E', 'F', 'S', 'A'])
-    for (const line of firstLines.lines) {
+    for (const line of collected) {
       assert.deepEqual(
         Object.keys(line).sort(),
         ['level', 'msg', 'pid', 't', 'tag', 'tid'],
@@ -626,28 +776,114 @@ try {
     }
   })
 
-  await checkAsync('帧间 seq 单调递增（下一帧 seq=400）', async () => {
-    const second = await wsClient.waitFor(
-      (frame) => frame.type === 'lines' && frame.seq === 400,
-      'second lines',
-    )
-    assert.equal(second.seq, 400)
-    assert.equal(second.lines.length, 200)
-  })
-
   await checkAsync('应用层 ping → pong', async () => {
     wsClient.sendJson({ type: 'ping' })
     const pong = await wsClient.waitFor((frame) => frame.type === 'pong', 'pong')
     assert.equal(pong.type, 'pong')
   })
 
-  // 4) 非本机 Host 的升级请求必须没有 101（主场景无 connection，走回退）
+  // 4) devices：spawn 假核 devices 子命令 + adb version 补全
+  await checkAsync('GET /remote/logcat/devices → 200 {ok:true, adb, devices}', async () => {
+    const response = await httpRequest(port, '/remote/logcat/devices')
+    assert.equal(response.status, 200)
+    assert.match(response.headers['content-type'] ?? '', /application\/json/)
+    assert.deepEqual(JSON.parse(response.body), {
+      ok: true,
+      adb: { path: '/fake/adb', version: '1.0.41' },
+      devices: FAKE_DEVICES,
+    })
+    assert.ok(
+      mainFake.invocations.some(([command, sub]) => command === CORE_PATH && sub === 'devices'),
+      'devices 必须 spawn 核的 devices 子命令',
+    )
+  })
+
+  await checkAsync('devices 非 GET → 405', async () => {
+    const response = await httpRequest(port, '/remote/logcat/devices', { method: 'POST' })
+    assert.equal(response.status, 405)
+    assert.equal(JSON.parse(response.body).ok, false)
+  })
+
+  await checkAsync('devices 非本机 Host → 403（与 health 同一道鉴权门）', async () => {
+    const response = await httpRequest(port, '/remote/logcat/devices', { host: 'evil.example' })
+    assert.equal(response.status, 403)
+  })
+
+  // 5) 第二个订阅者：同一 serial 复用 hub（不重复 spawn 核），hello 带 latestSeq + backfill
+  secondWs = await wsHandshake(port, { path: STREAM_PATH_WITH_SERIAL })
+  await checkAsync('新订阅者 hello 带最新 seq 与 backfill（200 行，字段契约 §3.1）', async () => {
+    const hello = await secondWs.client.nextJson('hello2')
+    assert.equal(hello.type, 'hello')
+    assert.equal(hello.contract, 'v1')
+    assert.equal(hello.streamId, 's1')
+    assert.equal(hello.serial, SERIAL)
+    assert.equal(hello.latestSeq, 200)
+    assert.equal(hello.backfill.length, 200)
+    for (const line of hello.backfill) {
+      assert.deepEqual(Object.keys(line).sort(), ['level', 'msg', 'pid', 't', 'tag', 'tid'])
+    }
+    assert.equal(
+      mainFake.invocations.filter(([command, sub]) => command === CORE_PATH && sub === 'stream').length,
+      1,
+      '同一 serial 应复用同一个 hub/核进程',
+    )
+  })
+
+  // 6) POST clear：清宿主尾缓冲并广播 cleared；不动设备（不 spawn 核 clear、不杀核）
+  await checkAsync('POST /remote/logcat/clear → {ok:true} 且两个订阅者都收到 cleared', async () => {
+    const response = await httpRequest(port, '/remote/logcat/clear', {
+      method: 'POST',
+      body: { streamId: 's1' },
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(JSON.parse(response.body), { ok: true })
+    const clearedA = await wsClient.waitFor((f) => f.type === 'cleared', 'cleared A')
+    const clearedB = await secondWs.client.waitFor((f) => f.type === 'cleared', 'cleared B')
+    assert.equal(clearedA.streamId, 's1')
+    assert.equal(clearedB.streamId, 's1')
+    assert.equal(mainFake.streamKilled, false, 'clear 不许动设备/核进程')
+    assert.equal(
+      mainFake.invocations.some(([command, sub]) => command === CORE_PATH && sub === 'clear'),
+      false,
+      'clear 不应调用核的 clear 子命令',
+    )
+  })
+
+  // 7) WS 缺 serial：自动选第一台 state==='device' 的设备；无设备则 error no_device + close
+  await checkAsync('WS 缺 serial → 自动选第一台 device（hello.serial）', async () => {
+    const auto = await wsHandshake(port)
+    try {
+      const hello = await auto.client.nextJson('auto hello')
+      assert.equal(hello.type, 'hello')
+      assert.equal(hello.contract, 'v1')
+      assert.equal(hello.serial, SERIAL)
+      assert.equal(hello.streamId, 's1')
+    } finally {
+      auto.client.close()
+    }
+  })
+
+  await checkAsync('无设备时 WS 缺 serial → error no_device 后关闭', async () => {
+    await withScenario({ fakeCore: createFakeCore({ devices: [] }) }, async ({ port: scenarioPort }) => {
+      const bare = await wsHandshake(scenarioPort)
+      try {
+        const error = await bare.client.nextJson('no_device')
+        assert.equal(error.type, 'error')
+        assert.equal(error.code, 'no_device')
+        assert.equal(error.streamId, 's1')
+      } finally {
+        bare.client.close()
+      }
+    })
+  })
+
+  // 8) 非本机 Host 的升级请求必须没有 101（主场景无 connection，走回退）
   await checkAsync('非本机 Host 的 WS 升级被 destroy（拿不到 101）', async () => {
-    await expectHandshakeRejected(port, { host: 'evil.example' }, '回退 Host 校验')
+    await expectHandshakeRejected(port, { host: 'evil.example', path: STREAM_PATH_WITH_SERIAL }, '回退 Host 校验')
   })
 
   // -------------------------------------------------------------------------
-  // 5) admission（ctx.connection.requestRejection）用例
+  // 9) admission（ctx.connection.requestRejection）用例
   // -------------------------------------------------------------------------
 
   await checkAsync('a) requestRejection 返回 403 → HTTP health 403 JSON', async () => {
@@ -673,7 +909,7 @@ try {
 
   await checkAsync('b) requestRejection 返回 403 → WS 升级被 destroy（拿不到 101）', async () => {
     await withScenario({ connection: { requestRejection: () => 403 } }, async ({ port: scenarioPort }) => {
-      await expectHandshakeRejected(scenarioPort, {}, 'connection 拒绝')
+      await expectHandshakeRejected(scenarioPort, { path: STREAM_PATH_WITH_SERIAL }, 'connection 拒绝')
     })
   })
 
@@ -685,9 +921,12 @@ try {
     })
   })
 
-  await checkAsync('c2) requestRejection 放行 + Host=evil.example → WS 升级仍 101（以 connection 为准）', async () => {
+  await checkAsync('c2) requestRejection 放行 + Host=evil.example → WS 升级仍 101 + hello', async () => {
     await withScenario({ connection: { requestRejection: () => undefined } }, async ({ port: scenarioPort }) => {
-      const allowed = await wsHandshake(scenarioPort, { host: 'evil.example' })
+      const allowed = await wsHandshake(scenarioPort, {
+        host: 'evil.example',
+        path: STREAM_PATH_WITH_SERIAL,
+      })
       try {
         assert.match(allowed.statusLine, /^HTTP\/1\.1 101\b/)
         const hello = await allowed.client.nextJson('hello')
@@ -728,36 +967,120 @@ try {
   })
 
   // -------------------------------------------------------------------------
-  // 6) 热重载与 teardown
+  // 10) devices / clear 的失败路径
   // -------------------------------------------------------------------------
+
+  await checkAsync('devices 核缺失（spawn ENOENT）→ 503 core_missing', async () => {
+    await withScenario({ fakeCore: createFakeCore({ devicesMode: 'missing' }) }, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/devices')
+      assert.equal(response.status, 503)
+      const body = JSON.parse(response.body)
+      assert.equal(body.ok, false)
+      assert.equal(body.code, 'core_missing')
+      assert.match(body.message, /ENOENT|failed/)
+    })
+  })
+
+  await checkAsync('devices 核非零退出 → 503 core_failed', async () => {
+    await withScenario({ fakeCore: createFakeCore({ devicesMode: 'failed' }) }, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/devices')
+      assert.equal(response.status, 503)
+      const body = JSON.parse(response.body)
+      assert.equal(body.ok, false)
+      assert.equal(body.code, 'core_failed')
+      assert.match(body.message, /exited with code 1/)
+    })
+  })
+
+  await checkAsync('devices 核输出非法 JSON → 503 core_failed', async () => {
+    await withScenario({ fakeCore: createFakeCore({ devicesMode: 'garbage' }) }, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/devices')
+      assert.equal(response.status, 503)
+      const body = JSON.parse(response.body)
+      assert.equal(body.ok, false)
+      assert.equal(body.code, 'core_failed')
+      assert.match(body.message, /invalid devices output/)
+    })
+  })
+
+  await checkAsync('clear 指定不存在的 streamId → 404 stream_not_found', async () => {
+    await withScenario({}, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/clear', {
+        method: 'POST',
+        body: { streamId: 'nope' },
+      })
+      assert.equal(response.status, 404)
+      const body = JSON.parse(response.body)
+      assert.equal(body.ok, false)
+      assert.equal(body.code, 'stream_not_found')
+    })
+  })
+
+  await checkAsync('clear 不带 body / 无活动流 → {ok:true}', async () => {
+    await withScenario({}, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/clear', { method: 'POST' })
+      assert.equal(response.status, 200)
+      assert.deepEqual(JSON.parse(response.body), { ok: true })
+    })
+  })
+
+  await checkAsync('clear 非 POST → 405', async () => {
+    await withScenario({}, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/clear')
+      assert.equal(response.status, 405)
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // 11) 热重载与 teardown
+  // -------------------------------------------------------------------------
+
+  // 先让主场景的订阅者全部离开：最后一次退订会停流并杀核。
+  secondWs?.client.close()
+  wsClient?.close()
+  secondWs = undefined
+
+  await checkAsync('teardown：dispose 注销全部路由、停流并杀核子进程', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    assert.equal(mainFake.streamKilled, true, '最后一个订阅者离开后核子进程应被杀')
+    for (const entry of [...effects].reverse()) {
+      entry.dispose()
+    }
+    assert.equal(routes.size, 0, 'dispose 后 HTTP 路由应全部注销')
+    assert.equal(upgrades.size, 0, 'dispose 后升级路由应注销')
+  })
 
   await checkAsync('热重载自检：dispose 后重新 apply 不撞 duplicate route', async () => {
     // 模拟 DSH profile 热重载：旧 fiber dispose（路由注销、socket/定时器清理）→ 新 fiber apply。
     const first = createMockCtx()
-    apply(first.ctx)
+    apply(first.ctx, {})
     assert.ok(first.routes.has('/remote/logcat/health'), '首轮应注册 health 路由')
+    assert.ok(first.routes.has('/remote/logcat/devices'), '首轮应注册 devices 路由')
+    assert.ok(first.routes.has('/remote/logcat/clear'), '首轮应注册 clear 路由')
     assert.ok(first.upgrades.has('/remote/logcat/stream'), '首轮应注册 stream 升级路由')
     for (const entry of [...first.effects].reverse()) entry.dispose()
-    assert.equal(first.routes.size, 0, 'dispose 后 health 路由应注销')
+    assert.equal(first.routes.size, 0, 'dispose 后 HTTP 路由应注销')
     assert.equal(first.upgrades.size, 0, 'dispose 后 stream 升级路由应注销')
 
     const second = createMockCtx()
-    apply(second.ctx) // 不复用旧 ctx 的路由表时也应成功；复用场景由 dispose 保证了路由已清空
+    apply(second.ctx, {}) // 新 ctx 新路由表；复用场景由 dispose 保证了路由已清空
     assert.ok(second.routes.has('/remote/logcat/health'), '重新 apply 后应注册 health 路由')
+    assert.ok(second.routes.has('/remote/logcat/devices'), '重新 apply 后应注册 devices 路由')
+    assert.ok(second.routes.has('/remote/logcat/clear'), '重新 apply 后应注册 clear 路由')
     assert.ok(second.upgrades.has('/remote/logcat/stream'), '重新 apply 后应注册 stream 升级路由')
     for (const entry of [...second.effects].reverse()) entry.dispose()
   })
 
-  await checkAsync('teardown disposer 可注销路由且不抛错', async () => {
-    wsClient?.close()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    for (const entry of [...effects].reverse()) entry.dispose()
-    assert.equal(routes.size, 0)
-    assert.equal(upgrades.size, 0)
-  })
+  // localPath 仅保留给后续可能的日志/断言（避免 no-unused 噪音时也可删）。
+  void localPath
 } catch (error) {
   record(false, 'harness 主体异常', error)
 } finally {
+  try {
+    secondWs?.client.close()
+  } catch {
+    // ignore
+  }
   try {
     wsClient?.close()
   } catch {
