@@ -40,6 +40,7 @@ import {
   apply,
   connectionServiceOf,
   createReconnectHandler,
+  createResetHandler,
   inject,
   isLocalRequest,
   name,
@@ -644,9 +645,9 @@ try {
   })
 
   // 2) 加载插件（同步注册路由）；主场景 mock 无 connection，走 Host 回退
-  await checkAsync('apply(ctx) 无异常且注册 4 条 HTTP route + 1 条 upgrade', () => {
+  await checkAsync('apply(ctx) 无异常且注册 5 条 HTTP route + 1 条 upgrade', () => {
     apply(ctx, { spawn: mainFake.spawn, corePath: CORE_PATH })
-    assert.equal(routes.size, 4, `routes=${[...routes.keys()].join(',')}`)
+    assert.equal(routes.size, 5, `routes=${[...routes.keys()].join(',')}`)
     assert.equal(upgrades.size, 1, `upgrades=${[...upgrades.keys()].join(',')}`)
   })
 
@@ -685,6 +686,18 @@ try {
     assert.equal(route.handler.length, 2, 'handler 应为 (req, res)')
   })
 
+  await check('reset 路由 kind=exact path=/remote/logcat/reset', () => {
+    const route = routes.get('/remote/logcat/reset')
+    assert.ok(route, 'reset 路由未注册')
+    assert.equal(route.kind, 'exact')
+    assert.equal(route.handler.length, 2, 'handler 应为 (req, res)')
+  })
+
+  await check('createResetHandler 是具名导出工厂', () => {
+    assert.equal(typeof createResetHandler, 'function')
+    assert.equal(typeof createResetHandler(undefined, { hubs: new Map() }), 'function')
+  })
+
   await check('createReconnectHandler 是具名导出工厂', () => {
     assert.equal(typeof createReconnectHandler, 'function')
     assert.equal(typeof createReconnectHandler(undefined, { hubs: new Map(), spawnImpl: () => {} }), 'function')
@@ -696,7 +709,7 @@ try {
     assert.equal(route.handler.length, 3, 'handler 应为 (req, res, head)')
   })
 
-  await check('effect 已登记 health/devices/clear/reconnect/upgrade/teardown 的 disposer', () => {
+  await check('effect 已登记 health/devices/clear/reconnect/reset/upgrade/teardown 的 disposer', () => {
     assert.ok(effects.length >= 5, `effects=${effects.length}`)
     assert.ok(effects.every((entry) => typeof entry.dispose === 'function'))
   })
@@ -1094,6 +1107,60 @@ try {
     })
   })
 
+  await checkAsync('POST /remote/logcat/reset：广播 cleared + 核重启（不带 --since，从头重读）', async () => {
+    await withScenario({}, async ({ port: scenarioPort, fake }) => {
+      const ws = await wsHandshake(scenarioPort, { path: STREAM_PATH_WITH_SERIAL })
+      try {
+        await ws.client.nextJson('hello')
+        await ws.client.waitFor((frame) => frame.type === 'lines', 'lines before reset')
+        const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+          method: 'POST',
+          body: { serial: SERIAL },
+        })
+        assert.equal(response.status, 200)
+        const body = JSON.parse(response.body)
+        assert.equal(body.ok, true)
+        assert.deepEqual(body.reset, [SERIAL])
+        const cleared = await ws.client.waitFor((frame) => frame.type === 'cleared', 'cleared after reset')
+        assert.equal(cleared.streamId, 's1')
+        assert.equal(fake.streamKilled, true, '重置应先杀掉旧核')
+        await new Promise((resolve) => setTimeout(resolve, 150))
+        const streams = fake.invocations.filter(([command, sub]) => command === CORE_PATH && sub === 'stream')
+        assert.ok(streams.length >= 2, `核应重启（stream spawn=${streams.length}）`)
+        assert.equal(
+          streams[streams.length - 1].includes('--since'),
+          false,
+          `重置后不带 --since（从头重读）：${JSON.stringify(streams[streams.length - 1])}`,
+        )
+      } finally {
+        ws.client.close()
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    })
+  })
+
+  await checkAsync('POST /remote/logcat/reset 无活动流 → {ok:true, reset:[]}', async () => {
+    await withScenario({}, async ({ port: scenarioPort }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/reset', { method: 'POST' })
+      assert.equal(response.status, 200)
+      assert.deepEqual(JSON.parse(response.body), { ok: true, reset: [] })
+    })
+  })
+
+  await checkAsync('reset 非 POST → 405；serial 非字符串 → 400；非本机 Host → 403', async () => {
+    await withScenario({}, async ({ port: scenarioPort }) => {
+      assert.equal((await httpRequest(scenarioPort, '/remote/logcat/reset')).status, 405)
+      assert.equal(
+        (await httpRequest(scenarioPort, '/remote/logcat/reset', { method: 'POST', body: { serial: 1 } })).status,
+        400,
+      )
+      assert.equal(
+        (await httpRequest(scenarioPort, '/remote/logcat/reset', { method: 'POST', host: 'evil.example' })).status,
+        403,
+      )
+    })
+  })
+
   await checkAsync('reconnect 非 POST → 405；serial 非字符串 → 400', async () => {
     await withScenario({}, async ({ port: scenarioPort }) => {
       const getResponse = await httpRequest(scenarioPort, '/remote/logcat/reconnect')
@@ -1144,6 +1211,7 @@ try {
     assert.ok(first.routes.has('/remote/logcat/devices'), '首轮应注册 devices 路由')
     assert.ok(first.routes.has('/remote/logcat/clear'), '首轮应注册 clear 路由')
     assert.ok(first.routes.has('/remote/logcat/reconnect'), '首轮应注册 reconnect 路由')
+    assert.ok(first.routes.has('/remote/logcat/reset'), '首轮应注册 reset 路由')
     assert.ok(first.upgrades.has('/remote/logcat/stream'), '首轮应注册 stream 升级路由')
     for (const entry of [...first.effects].reverse()) entry.dispose()
     assert.equal(first.routes.size, 0, 'dispose 后 HTTP 路由应注销')
@@ -1155,6 +1223,7 @@ try {
     assert.ok(second.routes.has('/remote/logcat/devices'), '重新 apply 后应注册 devices 路由')
     assert.ok(second.routes.has('/remote/logcat/clear'), '重新 apply 后应注册 clear 路由')
     assert.ok(second.routes.has('/remote/logcat/reconnect'), '重新 apply 后应注册 reconnect 路由')
+    assert.ok(second.routes.has('/remote/logcat/reset'), '重新 apply 后应注册 reset 路由')
     assert.ok(second.upgrades.has('/remote/logcat/stream'), '重新 apply 后应注册 stream 升级路由')
     for (const entry of [...second.effects].reverse()) entry.dispose()
   })
