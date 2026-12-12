@@ -234,6 +234,15 @@ export function createStreamHub(options) {
           message: `logcat-core exited with code ${code}${signal ? ` (${signal})` : ''}`,
           streamId,
         })
+        // 核异常退出（设备掉线/重启、adb 被 kill 等）：断开订阅者，让面板重连。
+        // 重连时升级处理会新建 hub 并重启核；不关 socket 的话面板会永远停在错误态。
+        for (const ws of subscribers) {
+          try {
+            ws.close?.(1008, 'stream ended')
+          } catch {
+            // 已关闭的 socket 忽略
+          }
+        }
       }
       clearFlushTimer()
       reader?.close?.()
