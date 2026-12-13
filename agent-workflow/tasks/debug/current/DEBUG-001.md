@@ -126,6 +126,26 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 用户提供的猫图标参考是灰白线条猫加左侧日志横线：已替换最初的蓝色实心图，插件包与标签共用该轮廓；保留暂停提示条，仅移除日志列表 onClick 暂停。
 - 验证：`npm test` 6/6、`node test/m0-harness.mjs` 54/54、SVG XML 合法；`plugin_manager set_plugin include:dsh-logcat enabled=true` 已应用。运行 GUI 打开时出现 Host 配对挑战，未绕过；**实际图标/面板视觉与真机长时稳定性仍未验收**。
 
+### 17:08–17:12 CUA 实测：定位「固定断点重复回放」机制
+
+- 面板最新可见行时间停在 `17:10:31.982`，宿主时钟已到 `17:11:0x`；同一时刻 `adb logcat -t 6` 正常输出 `17:11:02` 的设备日志，说明设备与 adb 通道本身健康。
+- `sample` 核主线程：874/876 采样停在 `read`（1 次 `write`），即卡在读 adb；`sample` adb 子进程停在 `send_shell_command → read`。
+- 当前核为 `logcat-core stream --since 12-13 17:10:31.982`，与面板冻结时间完全一致；宿主的 `--since` 取自 tail 最后一行，该值不再前进，于是每次重启都从同一毫秒重放，表现为用户看到的「同一行 + `beginning of main` 反复出现」。
+- 结论：**重复回放不是独立 bug，而是停流 + `--since` 断点不前进叠加出来的放大效果**。修复停流仍为主线；另外应加「重启后仍未出现比 `--since` 更新的行就升级处置」的保护，避免无限重放。
+- 性能侧同时实测：客户端每帧路径（concat + truncate + applyFilter）在 1 万行、每帧 500 行输入下 avg 0.43ms / p95 0.69ms（50ms 预算的 0.9%）；宿主 `flush()` 的 splice 在 1 万待发行下 0.024ms；核 CPU 0.4%。即**当前吞吐下没有算法级热点**，感知到的卡顿来自停流而非渲染开销。
+
+### 17:31 根因确认：非法 UTF-8 行被当成 EOF
+
+- 证据 1：`adb logcat -v threadtime -d` 导出当前缓冲 18624 行，其中**第 13647 行含非 UTF-8 字节**（`[ANTI_EXPANSION]: mKey...`，坏字节在第 166 列）。
+- 证据 2：核用 `BufReader::lines()` 读行，`lines()` 遇到非法 UTF-8 返回 `Err(InvalidData)`；旧代码 `let Ok(line) = line else { break }` 把解码错误当成 stdout EOF，于是「吐完缓冲就退出」。
+- 证据 3：核 stderr 明确打印 `adb stdout reached EOF but process still alive; terminating adb`；同一时刻 `adb logcat` 直连文件可跑 24s+、手机侧 reader 正常。
+- 机制闭环：核退出 → 宿主用 tail 末行时间 `--since` 重启 → 新核重读同一段缓冲 → 再次撞上同一坏字节 → 再退出。`--since` 永不前进，面板冻结在固定毫秒并反复重放 `--------- beginning of main/system` 横幅（用户看到的重复日志）。
+- 「暂停后出现」的真实成因：暂停/跟随关闭时视图停在旧位置，恢复后一次性合并，把这段重放历史暴露出来；暂停本身不影响 WS。
+
+修复：改为按字节 `read_until(b'\n')` + `String::from_utf8_lossy`，坏字节替换为 U+FFFD，其余照常输出；真正 EOF/读错误才退出。新增 `test/core-utf8.test.js`（假 adb 中间写坏字节，断言后续行仍输出）。
+
+验证：独立核跑 61s 未退出并打印 `line #1 had invalid UTF-8 bytes (replaced)`；重载插件后宿主核 pid 15317 持续 1m55s 不变；面板开启跟随后最新行 `17:35:24.272` 与墙上时间一致；`npm test` 7/7、harness 54/54。
+
 ### Verification
 - 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
   - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
@@ -161,3 +181,5 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 13:27 · verify · @dsh-logcat-plugin · EOF 假 adb 回归及 54 条宿主 harness 通过；真机重载后数十秒正常，但再次停流风险尚未排除，状态保持 active。
 - 2026-12-13 16:11 · implement · @dsh-logcat-plugin · unexpected_eof 由宿主原 WS 静默重启，错误帧不再清零失败预算；新增连续失败测试；按参考换线条猫图标，移除日志点击暂停但保留暂停条；GUI Host 配对未验收。
 - 2026-12-13 17:01 · implement · @dsh-logcat-plugin · 收口已验证改动：可恢复EOF由宿主保持WS重启，错误帧不清零失败计数；灰白线条猫图标；按最新要求移除日志单击暂停与黄色提示条。npm test 6/6、harness 54/54、check通过；固定断点重复回放未解决，保持active。
+- 2026-12-13 17:11 · evidence · @dsh-logcat-plugin · CUA+sample 实测：面板冻结于17:10:31.982、设备日志正常、核卡read、adb卡send_shell_command read；--since 取自 tail 末行且不前进导致同一毫秒无限重放；性能基准显示客户端每帧0.43ms、核CPU0.4%，无算法级热点。
+- 2026-12-13 17:36 · evidence · @dsh-logcat-plugin · 根因确认：logcat 缓冲第13647行含非法UTF-8，BufReader::lines() 返回 Err 被当 EOF break，核吐完缓冲即退出，--since 不前进导致无限重放。改为 read_until+lossy 后核稳定61s+、面板实时、npm 7/7、harness 54/54。

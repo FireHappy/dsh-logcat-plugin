@@ -685,9 +685,32 @@ fn stream_main(args: &[String]) -> ExitCode {
     let mut pending: Option<LogLine> = None;
 
     if let Some(source) = stdout_source {
-        for line in BufReader::new(source).lines() {
-            let Ok(line) = line else { break };
-            let line = line.trim_end_matches('\r');
+        // 按字节读行，再 lossy 转字符串。
+        // 不能用 `BufReader::lines()`：任何一行含非法 UTF-8 都会返回 Err，
+        // 而设备日志里确实存在这种行（实测 logcat 缓冲里有一行含非 UTF-8 字节），
+        // 旧代码把它当 EOF 直接 break —— 表现为核「吐完缓冲就退出」，宿主不断用
+        // 同一个 --since 重启，面板于是冻结在固定时间点并把缓冲边界横幅重放出来。
+        let mut reader = BufReader::new(source);
+        let mut buffer: Vec<u8> = Vec::with_capacity(1024);
+        let mut replaced_lines: u64 = 0;
+        loop {
+            buffer.clear();
+            match reader.read_until(b'\n', &mut buffer) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error) => {
+                    eprintln!("logcat-core: read error on adb stdout: {}", error);
+                    break;
+                }
+            }
+            let decoded = String::from_utf8_lossy(&buffer);
+            if decoded.contains('\u{FFFD}') {
+                replaced_lines += 1;
+                if replaced_lines <= 3 {
+                    eprintln!("logcat-core: line #{} had invalid UTF-8 bytes (replaced)", replaced_lines);
+                }
+            }
+            let line = decoded.trim_end_matches(['\n', '\r']);
             if line.is_empty() {
                 continue;
             }

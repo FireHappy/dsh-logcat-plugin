@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- **根因修复**：设备日志中存在含非法 UTF-8 字节的行时，`BufReader::lines()` 返回解码错误，核把它当成 stdout EOF 直接退出，宿主又用不前进的 `--since` 反复重启——表现为面板冻结在固定时间并反复重放 `--------- beginning of main/system`。改为按字节读行 + 有损解码，坏字节替换为 U+FFFD，流不再因此中断；新增假 adb 回归。
 - 核的可恢复 `unexpected_eof` 交给宿主在原 WS 上静默重启，不再先通知面板主动断开造成双重重连；只有真正收到了日志行才重置连续失败计数与退避。持续失败达到上限后才报告终止错误，新增假核回归。
 - 修复 `adb logcat` stdout 已 EOF、进程仍不退出时 Rust 核永久卡在 `child.wait()`、宿主仍报 `streaming` 的确定性缺陷：EOF 后先检查子进程，未退出则结束子进程再等待，触发宿主重连；假 adb 回归覆盖。真实停流现场已证实 `transport_id` 未变化且新开的 adb logcat 正常，之前把 transport 变化、adb server 整体卡住、设备侧孤儿视为必然根因的判断均未经证实。
 
