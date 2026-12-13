@@ -84,15 +84,46 @@ fn now_ms() -> u64 {
 /// 最后收到日志行的时间（毫秒）；0 = 还没收到过。
 static LAST_LINE_MS: AtomicU64 = AtomicU64::new(0);
 
+/// 跑一次 adb 并带超时：adb server 卡住时 `.output()` 会永久阻塞，
+/// 监视线程不能被它挂死（真实长停里 `adb shell pkill` 就因此卡住过）。
+fn run_adb_timeout(args: &[&str], timeout_ms: u64) -> Option<(bool, String)> {
+    let mut child = Command::new("adb")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = now_ms() + timeout_ms;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut output = String::new();
+                if let Some(mut stdout) = child.stdout.take() {
+                    let _ = io::Read::read_to_string(&mut stdout, &mut output);
+                }
+                return Some((status.success(), output));
+            }
+            Ok(None) => {}
+            Err(_) => return None,
+        }
+        if now_ms() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// 查某个 serial 当前的 `transport_id`（adb devices -l 里的 `transport_id:N`）。
 /// Wi-Fi adb 每次重连都会换一个新的 transport；旧 log 流绑在旧 transport 上，
 /// 换了之后不会收到 EOF，只会永远等下去。
 fn transport_id_of(serial: &str) -> Option<String> {
-    let output = run_adb(&["devices", "-l"]).ok()?;
-    if !output.status.success() {
+    let (ok, text) = run_adb_timeout(&["devices", "-l"], 3000)?;
+    if !ok {
         return None;
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = text.as_str();
     for raw in text.lines() {
         let mut fields = raw.split_whitespace();
         if fields.next() != Some(serial) {
@@ -164,16 +195,16 @@ fn spawn_stall_monitor(serial: String, stall_ms: u64) {
             "logcat-core: no log output for {}ms, restarting adb logcat (cleanup + kill)",
             stall_ms
         );
-        let _ = Command::new("adb")
-            .args(["-s", &serial, "shell", "pkill", "-f", "logcat -v threadtime"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        // 先杀自己这边的 adb（SIGKILL，保证读循环拿到 EOF），再做设备侧清理。
         let pid = ADB_PID.load(Ordering::SeqCst);
         if pid > 0 {
-            // SIGKILL：挂死的 adb 可能不处理 SIGTERM，杀不掉就没有 EOF，主循环会一直等。
             let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
         }
+        // 清理设备侧孤儿 reader；adb 自己卡住时这条也可能卡，所以带 3s 超时。
+        let _ = run_adb_timeout(
+            &["-s", &serial, "shell", "pkill", "-f", "logcat -v threadtime"],
+            3000,
+        );
         // 避免在 adb 退出前的几秒里重复触发。
         LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
         thread::sleep(Duration::from_millis(1000));

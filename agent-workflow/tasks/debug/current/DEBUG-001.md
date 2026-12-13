@@ -76,6 +76,16 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 真机：重载插件后连续观测 35s：`seq` 16535→18970 持续增长，`idleMs` 48–197ms，`restarts=1`（无重启），`linesRead == seq`（无丢行）。
 - 回归：`node test/m0-harness.mjs` 54 PASS、`npm test` 3 PASS、`check_workflow.sh` 全绿。
 
+### 追加修复（12:57）：兜底检测被 `adb shell pkill` 卡死
+
+现象：静默 158s 已远超 120s 阈值，核仍未触发兜底（旧 pid 一直活着）。
+
+根因：兜底线程先跑 `adb -s <serial> shell pkill -f "logcat -v threadtime"`，而 adb server 本身已经卡住（正是日志停的原因），这条 `adb shell` 永不返回，**监视线程被挂死，永远走不到后面的 kill**。这也解释了为什么用 `SIGSTOP` 模拟（adb 本身没卡）时能通过。
+
+修复：新增 `run_adb_timeout(args, timeout_ms)`（std-only：spawn + `try_wait` 轮询 + 超时 kill），所有监视路径的 adb 调用都带 3s 超时；并把顺序改成**先 SIGKILL 自己的 adb，再做设备侧清理**。
+
+验证：重载后新核 pid 12776，`seq` 24039→26000 连续增长、`idle` <100ms、`restarts=1`。
+
 ### 剩余风险
 
 - 设备真实掉线（`adb devices` 里没了）时，清理命令会失败，核仍退出，由宿主报 `device_not_found` 并 15s 重试——行为与之前一致。
@@ -97,6 +107,8 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
   - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 515.1385 
 - 2026-12-13 12:53 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
   - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 658.313917 
+- 2026-12-13 12:58 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
+  - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 1036.324417 
 ### Execution Log
 - 2026-12-13 12:35 · claim · @dsh-logcat-plugin · 建任务：加 health 诊断字段（idleMs/lastLineAt/restarts/bytesRead/pid），复现一次 seq 冻结+看门狗重启；排除暂停/过滤/设备安静
 - 2026-12-13 12:39 · evidence · @dsh-logcat-plugin · 抓到长停证据：核线程阻塞在 read、adb 子进程停在 adb 内部；kill 设备侧孤儿 logcat(-T 旧时间) 后 seq 立即恢复；H5=传输重建后长连 logcat 挂死
@@ -110,3 +122,5 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 12:46 · verify · @dsh-logcat-plugin · 验证命令去掉反引号后 awf verify PASS
 - 2026-12-13 12:53 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
 - 2026-12-13 12:53 · implement · @dsh-logcat-plugin · 改为事件驱动：transport_id 变化即杀 adb 重建；静默阈值 120s 兜底；移除宿主 30s 看门狗；实测 transport 473→474 时 8s 内触发
+- 2026-12-13 12:58 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
+- 2026-12-13 12:58 · implement · @dsh-logcat-plugin · 补修：兜底线程被 adb shell pkill 卡死（adb server 卡住时 .output() 永不返回）；加 run_adb_timeout(3s) 并先杀 adb 再清理；重载后 seq 连续增长
