@@ -2,6 +2,12 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [Unreleased]
+
+### Fixed
+
+- 「+」新建 Logcat 标签的编号取「已有 id / Logcat N 标题」的最大值 +1，恢复旧配置或多开面板时不会再出现两个「Logcat 1」。
+
 ## [0.5.0] - 2026-12-13
 
 ### Changed
