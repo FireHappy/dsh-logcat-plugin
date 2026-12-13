@@ -714,6 +714,12 @@ fn stream_main(args: &[String]) -> ExitCode {
             if line.is_empty() {
                 continue;
             }
+            // adb logcat 每读到一个缓冲区会打印 `--------- beginning of main/system`。
+            // 它不是日志：既不该封成错误行，也不该被当成堆栈续行拼进上一条 msg。
+            // 丢弃时也不能刷新 LAST_LINE_MS，否则静默检测会被它喂活。
+            if line.starts_with("--------- beginning of ") {
+                continue;
+            }
             LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
             if let Some(parsed) = parse_threadtime(line) {
                 // 上一条日志已经完整，先按过滤规则输出。
