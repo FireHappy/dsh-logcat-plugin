@@ -4,14 +4,14 @@
 |------|------|
 | 优先级 | P1 |
 | 路由 | full |
-| 状态 | review |
+| 状态 | active |
 | Owner | lead |
 | 协作模式 | single |
 | 来源任务 | 2026-12-13 用户反馈「又停了 / 没暂停也没有刷新」 |
 | 修改范围 | `src/features/logcat/stream.js`、`lib/client.js`（先只加诊断，不改行为）；不改协议 |
 | 分支/工作区 | 本仓库主检出 |
 | 依赖 | 真机 `192.168.3.3:5555`（Wi-Fi adb）；DSH 桌面宿主 |
-| 最近更新 | 2026-12-13 12:44 核内静默检测已实现并验证；待复核 |
+| 最近更新 | 2026-12-13 13:22 第二次现场再次证实 transport_id=474 未变、控制/shell/新 logcat 可用、旧 core 在 wait4；已修复 EOF 后永久 child.wait() 并用假 adb 回归通过，受控重载后观察中 |
 | 验证 | node test/m0-harness.mjs && npm test |
 
 ### 现象
@@ -97,6 +97,25 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 2. 目标修复方向（待 H5 确认后实施）：核内加「静默检测」——超过 20–30s 没有新行就杀掉 adb 子进程并用 `-T <最后一行时间>` 重连；重连前用 `adb -s <serial> get-state` 判断设备真掉线（掉线则报错退出，交给宿主）。
 3. 修复后回归：`node test/m0-harness.mjs`、`npm test`；真机挂 30 分钟不掉。
 
+### 13:09–13:13 独立复核：已证明与未证明
+
+- 现场同步采样 13:09:08–13:11:16：`transport_id` **始终 474**，宿主 `seq=87531`、`bytesRead=19263833` 均冻结 126s，`state=streaming`，core pid 17581 未变。这**证伪“transport 变化是本次停流的必要条件”**。
+- 同时独立 `adb devices -l` 0.126s、`adb shell echo ALIVE` 0.118s、`adb logcat -t 100` 0.155s 读到 102 行。这**证伪“adb server 整体卡住”**，只能断言旧数据通道没有继续输出。
+- core `sample`：主线程在 `wait4`，另一线程在 `read`；adb 子进程仍存活。设备侧同时存在 `logcat -v threadtime`。只读采样不能证明孤儿 reader 致因。
+- `test/core-eof.test.js` 使用假 adb 明确复现：输出一行、关闭 stdout 后不退出；旧核一直 `child.wait()`，不触发宿主重连。修复为 stdout EOF 时先 `try_wait`，若仍活着则 kill，再 wait；测试约 1s 通过。此路径为**代码级确定性缺陷**，但真实 adb 是否先关闭 stdout 仍需更强证据。
+- 冻结 16s 时仅杀**本次核所拥有的旧 adb 子进程**（不是设备侧 reader）；宿主新建 hub，`seq` 再次增长。证明重建旧客户端可恢复，但在此实验中 hub 发生重建，**不能由此断定设备侧孤儿是根因**。
+- 现有 DEBUG-001 对“transport 一变旧流必僵”“adb server 整体卡住”“孤儿 reader 是直接根因”的强断言都应降级为假设。120s 静默定时兜底不是根因修复；继续观察 live core 与新版本生效后的证据。
+
+- 13:20 第二次长停复核：旧 core pid 19185 已存活 7m34s、health `idleMs=453596` 且 seq 未动，主线程 `wait4`；旧 adb pid 19200 仍在 `read`。独立 `adb devices`/`shell echo ok`/新 `logcat -t 25` 分别在 92/126/186ms 成功；设备 reader 尚存。再次证伪“adb server 整体卡住”或“transport 变化是必要条件”。
+- 13:21 受控关/开 `include:dsh-logcat` 后加载修复后 core pid 22205，health `seq=10610, idleMs=0, restarts=1`；后续持续运行观察中，**目前不宣称真机长期不复发**。
+- 在 13:12 的复发现场，仅杀旧核拥有的 adb pid 18824 后 hub 重新拉起、seq 恢复（不是手动清设备 reader），说明“孤儿必为根因”不成立；仍需区分 EOF 等待和旧流活着但不输出两条路径。
+
+### 下一步（更新）
+
+1. 回归假 adb EOF 测试 + 原有 harness；确认真实宿主已装载修复后的 core（需要后续受控重载，不靠无刷新声称）。
+2. 实机一轮持续监控 transport/seq/bytes/pid 与设备侧 stdout；若再次冻结，先读 core 栈和 adb 进程状态，再决定是否修旧连接活性探测。
+3. 独立复核后再进 review；此刻不归档、不宣称全问题根治。
+
 ### Verification
 - 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
   - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
@@ -109,6 +128,8 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
   - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 658.313917 
 - 2026-12-13 12:58 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
   - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 1036.324417 
+- 2026-12-13 13:26 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
+  - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 1132.132041
 ### Execution Log
 - 2026-12-13 12:35 · claim · @dsh-logcat-plugin · 建任务：加 health 诊断字段（idleMs/lastLineAt/restarts/bytesRead/pid），复现一次 seq 冻结+看门狗重启；排除暂停/过滤/设备安静
 - 2026-12-13 12:39 · evidence · @dsh-logcat-plugin · 抓到长停证据：核线程阻塞在 read、adb 子进程停在 adb 内部；kill 设备侧孤儿 logcat(-T 旧时间) 后 seq 立即恢复；H5=传输重建后长连 logcat 挂死
@@ -124,3 +145,7 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 12:53 · implement · @dsh-logcat-plugin · 改为事件驱动：transport_id 变化即杀 adb 重建；静默阈值 120s 兜底；移除宿主 30s 看门狗；实测 transport 473→474 时 8s 内触发
 - 2026-12-13 12:58 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
 - 2026-12-13 12:58 · implement · @dsh-logcat-plugin · 补修：兜底线程被 adb shell pkill 卡死（adb server 卡住时 .output() 永不返回）；加 run_adb_timeout(3s) 并先杀 adb 再清理；重载后 seq 连续增长
+- 2026-12-13 13:18 · evidence · @dsh-logcat-plugin · 独立复核：transport_id=474 未变仍停流126s，adb devices/shell/新logcat均正常；core主线程wait4；假adb关闭stdout但进程存活可确定复现永久等待，已加EOF退出回归，真实触发路径继续验证
+- 2026-12-13 13:22 · evidence · @dsh-logcat-plugin · 第二次现场：transport=474 不变、旧核wait4/旧adb read、独立adb shell与新logcat均可读；假adb EOF后不退出的回归通过，受控重载后真机观察中，不宣称根治
+- 2026-12-13 13:26 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
+- 2026-12-13 13:27 · verify · @dsh-logcat-plugin · EOF 假 adb 回归及 54 条宿主 harness 通过；真机重载后数十秒正常，但再次停流风险尚未排除，状态保持 active。

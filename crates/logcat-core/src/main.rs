@@ -717,9 +717,17 @@ fn stream_main(args: &[String]) -> ExitCode {
         }
     }
     let _ = out.flush();
+    // stdout 已 EOF，但 adb 客户端未必退出：某些传输异常会使读取端结束、
+    // 子进程仍卡在内部等待。不能直接 wait()，否则核永远保持存活，宿主也不会重连。
+    let already_exited = child.try_wait().ok().flatten();
+    if already_exited.is_none() {
+        eprintln!("logcat-core: adb stdout reached EOF but process still alive; terminating adb");
+        let _ = child.kill();
+    }
+    let status = already_exited.map(Ok).unwrap_or_else(|| child.wait());
     ADB_PID.store(0, Ordering::SeqCst);
 
-    match child.wait() {
+    match status {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => {
             emit_error("unexpected_eof", &format!("adb logcat exited with {:?}", status.code()));

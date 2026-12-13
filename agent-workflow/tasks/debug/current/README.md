@@ -4,4 +4,4 @@
 
 | ID | 优先级 | 状态 | Owner | 标题 |
 |----|--------|------|-------|------|
-| DEBUG-001 | P1 | review | lead | Logcat 流周期性停止刷新（adb 在线、面板未暂停） |
+| DEBUG-001 | P1 | active | lead | Logcat 流周期性停止刷新（adb 在线、面板未暂停） |

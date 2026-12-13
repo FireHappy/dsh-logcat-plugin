@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- 长连 `adb logcat` 在 adb 传输重建后挂死导致「日志停了」：核内**监听 `transport_id` 变化**（每 8s 检查），变了就 `SIGKILL` 本进程 adb 并按 `--since` 重建流；120s 静默只作兜底。同时移除宿主侧 30s 定时看门狗（设备安静不再被误重启）。核内所有监视路径的 `adb` 调用带 3s 超时（`adb server` 卡住时 `adb shell pkill` 会挂死监视线程），顺序改为先 `SIGKILL` 自己的 adb 再清设备侧孤儿。诊断字段见 `/remote/logcat/health` 的 `idleMs` / `bytesRead` / `linesRead` / `restarts` / `pid`。
+- 修复 `adb logcat` stdout 已 EOF、进程仍不退出时 Rust 核永久卡在 `child.wait()`、宿主仍报 `streaming` 的确定性缺陷：EOF 后先检查子进程，未退出则结束子进程再等待，触发宿主重连；假 adb 回归覆盖。真实停流现场已证实 `transport_id` 未变化且新开的 adb logcat 正常，之前把 transport 变化、adb server 整体卡住、设备侧孤儿视为必然根因的判断均未经证实。
 
 
 
