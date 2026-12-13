@@ -4,11 +4,12 @@
 |------|------|
 | 优先级 | P1 |
 | 路由 | full |
-| 状态 | review |
+| 状态 | done |
+| 完成日期 | 2026-12-13 |
 | Owner | lead |
 | 协作模式 | single |
 | 来源任务 | 2026-12-13 用户反馈「又停了 / 没暂停也没有刷新」 |
-| 修改范围 | `src/features/logcat/stream.js`、`lib/client.js`（先只加诊断，不改行为）；不改协议 |
+| 修改范围 | `crates/logcat-core/src/main.rs`（读循环/横幅过滤）、`src/features/logcat/stream.js`（重连与失败计数）、`lib/client.js`（暂停交互/图标/错误帧处理）；不改协议 |
 | 分支/工作区 | 本仓库主检出 |
 | 依赖 | 真机 `192.168.3.3:5555`（Wi-Fi adb）；DSH 桌面宿主 |
 | 最近更新 | 2026-12-13 19:39 30 分钟观察通过：核 pid 34267 全程唯一、面板最新行与墙上时间一致、无横幅；awf verify PASS，转 review |
@@ -161,6 +162,17 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 同一时间设备侧持续产出日志；面板最新行 `19:38:24.298` 与墙上时间 `19:38:24` 一致，`beginning of` 横幅行数为 0。
 - `awf verify DEBUG-001` = PASS（`node test/m0-harness.mjs && npm test`）。
 
+### 独立复核（2026-12-13 19:50，reviewer-independent）
+
+结论 **通过**，逐条自跑自读，未采信实现者自述：
+
+- `npm test` 8/8、`node test/m0-harness.mjs` 54/54（本人重跑）。
+- 读循环核对：`Ok(0)` 才 break；`Err` 记录后 break；`read_until` + `from_utf8_lossy`；横幅 `continue` 位于 `LAST_LINE_MS.store` 之前。
+- 测试敏感性：用旧语义（严格 UTF-8、首次失败即终止）重放同一 fixture，输出停在 `before-bad`，`core-utf8` 断言 `after-bad` 必现 → 旧实现会失败；`core-banner` 同理。注：变异编译被沙箱拒绝，该方法为等价实验+静态分析。
+- 副作用：含引号/反斜杠/控制字符/坏字节的行输出仍为合法 JSON（`json.loads` 通过），坏字节变 U+FFFD。
+- 仓库干净（`git status --porcelain` 为空），提交与记录一致。
+- 遗留小问题（不阻断）：① 任务「修改范围」过期 → 本次已更新；② 子进程已退出时偶发多余诊断文案 `stdout reached EOF but process still alive`，属噪音，记录待办。
+
 ### Verification
 - 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
   - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
@@ -203,3 +215,4 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 19:08 · implement · @dsh-logcat-plugin · 横幅行过滤完成（不封帧/不拼续行/不刷新LAST_LINE_MS），core-banner 回归通过，npm 8/8、harness 54/54；面板实时无横幅；30分钟观察已启动。
 - 2026-12-13 19:39 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
 - 2026-12-13 19:39 · review · @dsh-logcat-plugin · 30分钟观察通过：核 pid 34267 全程唯一、未重启；面板最新行与墙上一致、无横幅；awf verify PASS；状态转 review 待复核。
+- 2026-12-13 19:51 · review · @dsh-logcat-plugin · 独立复核通过：本人重跑 npm 8/8、harness 54/54；核对读循环与横幅过滤位置；等价实验证明两条回归对旧实现敏感；JSON 输出合法、工作区干净。遗留：任务修改范围已更新，EOF 诊断文案噪音记为待办。
