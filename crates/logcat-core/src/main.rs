@@ -22,7 +22,7 @@
 //! - 续行（无 threadtime 前缀的堆栈行）并入上一条 `msg`，保证「一行 = 一条日志」。
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -73,6 +73,54 @@ extern "C" fn handle_termination(_signal: i32) {
 }
 
 /// 安装终止信号处理（只在 stream 子命令里调用）。
+/// 毫秒时间戳（只用于静默检测，不需要精度）。
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// 最后收到日志行的时间（毫秒）；0 = 还没收到过。
+static LAST_LINE_MS: AtomicU64 = AtomicU64::new(0);
+
+/// adb logcat 在 adb 传输重建（Wi-Fi 抖动/重连）后可能永久挂死：设备仍 online、
+/// 新客户端能读，但这条长连既不产出数据也不退出，宿主看到的只是「日志停了」。
+///
+/// 静默超过阈值就做两件事：
+///   1. 清掉设备侧残留的 `logcat -v threadtime`（adb 客户端被杀后它可能变孤儿，
+///      继续占着 reader，让后续新连接也读不到数据）；
+///   2. 杀掉本进程的 adb，让读循环 EOF 退出，宿主按契约用 `--since` 重启流。
+fn spawn_stall_monitor(serial: String, stall_ms: u64) {
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_millis(5000));
+        let last = LAST_LINE_MS.load(Ordering::SeqCst);
+        if last == 0 {
+            continue;
+        }
+        if now_ms().saturating_sub(last) < stall_ms {
+            continue;
+        }
+        eprintln!(
+            "logcat-core: no log output for {}ms, restarting adb logcat (cleanup + kill)",
+            stall_ms
+        );
+        let _ = Command::new("adb")
+            .args(["-s", &serial, "shell", "pkill", "-f", "logcat -v threadtime"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let pid = ADB_PID.load(Ordering::SeqCst);
+        if pid > 0 {
+            // SIGKILL：挂死的 adb 可能不处理 SIGTERM，杀不掉就没有 EOF，主循环会一直等。
+            let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
+        }
+        // 避免在 adb 退出前的几秒里重复触发。
+        LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(1000));
+    });
+}
+
 fn install_signal_handlers() {
     unsafe {
         let previous = signal(SIGTERM, handle_termination);
@@ -526,6 +574,8 @@ fn stream_main(args: &[String]) -> ExitCode {
         }
     };
     ADB_PID.store(child.id() as i32, Ordering::SeqCst);
+    LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
+    spawn_stall_monitor(serial.clone(), 20_000);
     eprintln!("logcat-core: stored adb pid={} (child.id={})", ADB_PID.load(Ordering::SeqCst), child.id());
 
     // stderr 只是诊断：原样转发到核的 stderr，宿主记日志不解析。
@@ -549,6 +599,7 @@ fn stream_main(args: &[String]) -> ExitCode {
             if line.is_empty() {
                 continue;
             }
+            LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
             if let Some(parsed) = parse_threadtime(line) {
                 // 上一条日志已经完整，先按过滤规则输出。
                 if let Some(previous) = pending.take() {

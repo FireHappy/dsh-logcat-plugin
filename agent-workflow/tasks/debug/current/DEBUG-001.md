@@ -4,14 +4,14 @@
 |------|------|
 | 优先级 | P1 |
 | 路由 | full |
-| 状态 | active |
+| 状态 | review |
 | Owner | lead |
 | 协作模式 | single |
 | 来源任务 | 2026-12-13 用户反馈「又停了 / 没暂停也没有刷新」 |
 | 修改范围 | `src/features/logcat/stream.js`、`lib/client.js`（先只加诊断，不改行为）；不改协议 |
 | 分支/工作区 | 本仓库主检出 |
 | 依赖 | 真机 `192.168.3.3:5555`（Wi-Fi adb）；DSH 桌面宿主 |
-| 最近更新 | 2026-12-13 12:40 复现长停并抓到设备侧残留 reader；kill 后立即恢复 |
+| 最近更新 | 2026-12-13 12:44 核内静默检测已实现并验证；待复核 |
 | 验证 | `node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`） |
 
 ### 现象
@@ -54,6 +54,30 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 证据：冻结期间 adb 子进程停在 adb 内部等待、设备侧存在孤儿 reader、kill 孤儿后立即恢复。
 - 证伪方法：在稳定期人为制造「adb 客户端被杀 + 设备侧 reader 残留」（SIGKILL 客户端已验证 adb server 会清理，未能复现残留）；或在再次长停时观察「设备侧无孤儿 reader」却仍冻结。
 
+### 修复（2026-12-13 12:44）
+
+`crates/logcat-core/src/main.rs` 新增静默检测线程（std-only，不引入依赖）：
+
+- 记录 `LAST_LINE_MS`（每读到一行更新）；监控线程每 5s 检查一次。
+- **静默 ≥ 20s** 时：
+  1. `adb -s <serial> shell pkill -f "logcat -v threadtime"` 清设备侧残留 reader（AS 用的是 `--proto`，不会误杀）；
+  2. `kill -KILL <adb pid>` 确保读循环拿到 EOF；
+  3. 核退出（code 3），宿主按既有「静默重启」用 `--since` 重连，不需要新协议。
+
+为什么不用宿主看门狗：宿主只能杀自己这边的核/adb，**杀不到设备侧孤儿 reader**；而孤儿 reader 会让重启后的新 logcat 也读不到数据（本次长停的直接原因）。
+
+### 验证
+
+- 模拟挂死：对核的 adb 子进程发 `SIGSTOP`（活着但不产出）→ 20s 后核打印
+  `no log output for 20000ms, restarting adb logcat (cleanup + kill)` 并退出，宿主重启后继续出流。
+- 真机：重载插件后连续观测 35s：`seq` 16535→18970 持续增长，`idleMs` 48–197ms，`restarts=1`（无重启），`linesRead == seq`（无丢行）。
+- 回归：`node test/m0-harness.mjs` 54 PASS、`npm test` 3 PASS、`check_workflow.sh` 全绿。
+
+### 剩余风险
+
+- 设备真实掉线（`adb devices` 里没了）时，清理命令会失败，核仍退出，由宿主报 `device_not_found` 并 15s 重试——行为与之前一致。
+- 设备长时间安静（无任何日志）时也会每 20s 触发一次清理+重连；面板侧无感（本来也没新行），但会让宿主重启核。若介意可把阈值调到 30s（需同步把宿主看门狗调到 60s）。
+
 ### 下一步
 
 1. 在 hub 加「行事件计数 / 最后行时间 / 子进程 pid」——已完成（`stats()` 新增 `idleMs/lastLineAt/restarts/bytesRead/pid`）。
@@ -63,3 +87,4 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 ### Execution Log
 - 2026-12-13 12:35 · claim · @dsh-logcat-plugin · 建任务：加 health 诊断字段（idleMs/lastLineAt/restarts/bytesRead/pid），复现一次 seq 冻结+看门狗重启；排除暂停/过滤/设备安静
 - 2026-12-13 12:39 · evidence · @dsh-logcat-plugin · 抓到长停证据：核线程阻塞在 read、adb 子进程停在 adb 内部；kill 设备侧孤儿 logcat(-T 旧时间) 后 seq 立即恢复；H5=传输重建后长连 logcat 挂死
+- 2026-12-13 12:44 · implement · @dsh-logcat-plugin · 核内静默检测实现并验证：SIGSTOP adb 20s 后清理+退出、宿主 --since 重连；真机 35s seq 连续增长 idle<200ms

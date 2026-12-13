@@ -6,6 +6,12 @@
 
 ### Fixed
 
+- 长连 `adb logcat` 在 adb 传输重建后挂死导致「日志停了」：核内新增静默检测（≥20s 无新行）→ 清理设备侧残留 `logcat -v threadtime` 孤儿 + `SIGKILL` 本进程 adb → 宿主按 `--since` 重连。诊断字段见 `/remote/logcat/health` 的 `idleMs` / `bytesRead` / `linesRead` / `restarts` / `pid`。
+
+
+
+### Fixed
+
 - 修掉上一版引入的重连风暴：`loadDevices` 完成时不再 bump `retryTick`。此前「hello → 刷新设备列表 → retryTick++ → 重建 WS → 再 hello」会无限循环，核心被反复重启，表现为 logcat 老是断。
 
 ## [Unreleased]
