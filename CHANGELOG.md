@@ -7,6 +7,7 @@
 ### Changed
 
 - 面板历史行数上限 5000 → 10000 行（超出仍丢最旧；虚拟列表只渲染可视区，性能不变）。
+- 列头文案统一英文（Time / PID-TID / Tag / Process / Level / Message；该列值是进程名，应用进程为包名，系统进程为进程名），「列」设置里的 Show header 同步。
 
 ### Removed
 
