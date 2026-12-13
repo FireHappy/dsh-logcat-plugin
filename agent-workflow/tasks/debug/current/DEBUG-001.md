@@ -54,12 +54,15 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 证据：冻结期间 adb 子进程停在 adb 内部等待、设备侧存在孤儿 reader、kill 孤儿后立即恢复。
 - 证伪方法：在稳定期人为制造「adb 客户端被杀 + 设备侧 reader 残留」（SIGKILL 客户端已验证 adb server 会清理，未能复现残留）；或在再次长停时观察「设备侧无孤儿 reader」却仍冻结。
 
-### 修复（2026-12-13 12:44）
+### 修复（2026-12-13 12:52，事件驱动版）
 
-`crates/logcat-core/src/main.rs` 新增静默检测线程（std-only，不引入依赖）：
+老陈指出「固定时间重启很怪」——对，改成事件驱动，定时只做长兜底：
 
-- 记录 `LAST_LINE_MS`（每读到一行更新）；监控线程每 5s 检查一次。
-- **静默 ≥ 20s** 时：
+1. **主路径：transport 变化事件**。核内每 8s 跑一次 `adb -l devices` 解析本机 serial 的 `transport_id`；变了就说明 Wi-Fi adb 重连过，旧 log 流绑在旧 transport 上必僵 → `SIGKILL` 本进程 adb → 宿主按 `--since` 重建流。
+2. **兜底：静默 ≥120s** 才动手（只在 transport 看起来没变但流已死时用：网络黑洞、adb server 卡住）。原先 20s 太激进，安静设备会被反复重启。
+3. **移除宿主侧 30s 定时看门狗**（`stream.js` 的 `ensureWatchdog`）：它会在设备只是安静时杀掉整个核，是「固定时间重启」最烦人的来源；现在重连由核内事件驱动，宿主只负责「核退出了就按退避重启」。
+
+旧版修复记录（保留作对照）：静默 ≥ 20s 时：
   1. `adb -s <serial> shell pkill -f "logcat -v threadtime"` 清设备侧残留 reader（AS 用的是 `--proto`，不会误杀）；
   2. `kill -KILL <adb pid>` 确保读循环拿到 EOF；
   3. 核退出（code 3），宿主按既有「静默重启」用 `--since` 重连，不需要新协议。
@@ -92,6 +95,8 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
   - 摘要：bash: PASS: command not found 
 - 2026-12-13 12:46 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
   - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 515.1385 
+- 2026-12-13 12:53 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
+  - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 658.313917 
 ### Execution Log
 - 2026-12-13 12:35 · claim · @dsh-logcat-plugin · 建任务：加 health 诊断字段（idleMs/lastLineAt/restarts/bytesRead/pid），复现一次 seq 冻结+看门狗重启；排除暂停/过滤/设备安静
 - 2026-12-13 12:39 · evidence · @dsh-logcat-plugin · 抓到长停证据：核线程阻塞在 read、adb 子进程停在 adb 内部；kill 设备侧孤儿 logcat(-T 旧时间) 后 seq 立即恢复；H5=传输重建后长连 logcat 挂死
@@ -103,3 +108,5 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 12:45 · verify · @dsh-logcat-plugin · 验证命令改为可执行形式，awf verify 需 PASS 记录
 - 2026-12-13 12:46 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
 - 2026-12-13 12:46 · verify · @dsh-logcat-plugin · 验证命令去掉反引号后 awf verify PASS
+- 2026-12-13 12:53 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
+- 2026-12-13 12:53 · implement · @dsh-logcat-plugin · 改为事件驱动：transport_id 变化即杀 adb 重建；静默阈值 120s 兜底；移除宿主 30s 看门狗；实测 transport 473→474 时 8s 内触发

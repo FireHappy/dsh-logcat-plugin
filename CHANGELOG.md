@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- 长连 `adb logcat` 在 adb 传输重建后挂死导致「日志停了」：核内新增静默检测（≥20s 无新行）→ 清理设备侧残留 `logcat -v threadtime` 孤儿 + `SIGKILL` 本进程 adb → 宿主按 `--since` 重连。诊断字段见 `/remote/logcat/health` 的 `idleMs` / `bytesRead` / `linesRead` / `restarts` / `pid`。
+- 长连 `adb logcat` 在 adb 传输重建后挂死导致「日志停了」：核内**监听 `transport_id` 变化**（每 8s 检查），变了就 `SIGKILL` 本进程 adb 并按 `--since` 重建流；120s 静默只作兜底。同时移除宿主侧 30s 定时看门狗（设备安静不再被误重启）。诊断字段见 `/remote/logcat/health` 的 `idleMs` / `bytesRead` / `linesRead` / `restarts` / `pid`。
 
 
 

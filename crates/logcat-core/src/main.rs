@@ -84,8 +84,67 @@ fn now_ms() -> u64 {
 /// 最后收到日志行的时间（毫秒）；0 = 还没收到过。
 static LAST_LINE_MS: AtomicU64 = AtomicU64::new(0);
 
+/// 查某个 serial 当前的 `transport_id`（adb devices -l 里的 `transport_id:N`）。
+/// Wi-Fi adb 每次重连都会换一个新的 transport；旧 log 流绑在旧 transport 上，
+/// 换了之后不会收到 EOF，只会永远等下去。
+fn transport_id_of(serial: &str) -> Option<String> {
+    let output = run_adb(&["devices", "-l"]).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for raw in text.lines() {
+        let mut fields = raw.split_whitespace();
+        if fields.next() != Some(serial) {
+            continue;
+        }
+        for field in fields {
+            if let Some(value) = field.strip_prefix("transport_id:") {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// transport 变化监视：Wi-Fi adb 重连后旧 `adb logcat` 会僵死在旧 transport 上，
+/// 这里检测到 transport_id 变了就杀掉当前 adb，让主循环 EOF 退出、宿主按 `--since` 重建流。
+fn spawn_transport_monitor(serial: String, initial: Option<String>) {
+    thread::spawn(move || {
+        let mut last = initial;
+        loop {
+            thread::sleep(Duration::from_millis(8000));
+            let current = transport_id_of(&serial);
+            if current.is_none() {
+                // 设备从 adb devices 里消失：交给静默检测/宿主错误处理，不在这里动手。
+                continue;
+            }
+            if last.is_none() {
+                last = current;
+                continue;
+            }
+            if current != last {
+                eprintln!(
+                    "logcat-core: adb transport changed ({} -> {:?}), restarting adb logcat",
+                    last.as_deref().unwrap_or("-"),
+                    current
+                );
+                let pid = ADB_PID.load(Ordering::SeqCst);
+                if pid > 0 {
+                    let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
+                }
+                return;
+            }
+        }
+    });
+}
+
 /// adb logcat 在 adb 传输重建（Wi-Fi 抖动/重连）后可能永久挂死：设备仍 online、
 /// 新客户端能读，但这条长连既不产出数据也不退出，宿主看到的只是「日志停了」。
+///
+/// 这是**兜底**，不是主路径：正常情况由 transport 变化（adb 重连）立刻触发重启；
+/// 只有在 transport 看起来没变但流已死（网络黑洞、adb server 卡住）时才靠它，
+/// 所以阈值放长（120s），避免设备真的安静时被反复重启。
 ///
 /// 静默超过阈值就做两件事：
 ///   1. 清掉设备侧残留的 `logcat -v threadtime`（adb 客户端被杀后它可能变孤儿，
@@ -558,6 +617,7 @@ fn stream_main(args: &[String]) -> ExitCode {
 
     install_signal_handlers();
     let process_map = spawn_process_map_refresher(&serial);
+    let initial_transport = transport_id_of(&serial);
     let mut adb = Command::new("adb");
     adb.args(["-s", &serial, "logcat", "-v", "threadtime"]);
     if let Some(since) = since.as_deref() {
@@ -575,7 +635,8 @@ fn stream_main(args: &[String]) -> ExitCode {
     };
     ADB_PID.store(child.id() as i32, Ordering::SeqCst);
     LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
-    spawn_stall_monitor(serial.clone(), 20_000);
+    spawn_stall_monitor(serial.clone(), 120_000);
+    spawn_transport_monitor(serial.clone(), initial_transport);
     eprintln!("logcat-core: stored adb pid={} (child.id={})", ADB_PID.load(Ordering::SeqCst), child.id());
 
     // stderr 只是诊断：原样转发到核的 stderr，宿主记日志不解析。

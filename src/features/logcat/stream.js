@@ -95,10 +95,6 @@ export function createStreamHub(options) {
   let consecutiveFailures = 0
   /** 静默重启上限：超过后广播错误，交给面板重连兜底。 */
   const MAX_SILENT_RESTARTS = 8
-  /** 看门狗：超过该时长没有新日志就重启核（adb 连接卡死的自愈）。 */
-  const WATCHDOG_IDLE_MS = 30_000
-  const WATCHDOG_TICK_MS = 10_000
-  let watchdogTimer = null
   let lastIngestAt = 0
   /** 诊断用：核心重启次数、从 stdout 读到的字节数、最近一行到达时间。 */
   let restarts = 0
@@ -196,29 +192,6 @@ export function createStreamHub(options) {
     if (flushTimer === null) return
     clearInterval(flushTimer)
     flushTimer = null
-  }
-
-  /**
-   * 看门狗：adb 连接卡死时（进程活着但不再输出）主动重启核。
-   * 设备长时间安静也会触发一次重连（下次 adb logcat 会带出历史缓冲），属可接受的代价。
-   */
-  function ensureWatchdog() {
-    if (watchdogTimer !== null) return
-    if (lastIngestAt === 0) lastIngestAt = Date.now()
-    watchdogTimer = setInterval(() => {
-      if (state !== 'streaming' || child === null) return
-      if (Date.now() - lastIngestAt < WATCHDOG_IDLE_MS) return
-      log('warn', `logcat-core[${serial}]: no log output for ${WATCHDOG_IDLE_MS}ms; restarting stream`)
-      lastIngestAt = Date.now()
-      killCoreTree(child, 'SIGTERM')
-    }, WATCHDOG_TICK_MS)
-    watchdogTimer.unref?.()
-  }
-
-  function clearWatchdog() {
-    if (watchdogTimer === null) return
-    clearInterval(watchdogTimer)
-    watchdogTimer = null
   }
 
   /** @param {string} line */
@@ -375,7 +348,6 @@ export function createStreamHub(options) {
     state = 'streaming'
     lastIngestAt = Date.now()
     ensureFlushTimer()
-    ensureWatchdog()
   }
 
   /**
@@ -481,7 +453,6 @@ export function createStreamHub(options) {
     }
     const wasRunning = child !== null
     clearFlushTimer()
-    clearWatchdog()
     pending = []
     reader?.close?.()
     reader = null
