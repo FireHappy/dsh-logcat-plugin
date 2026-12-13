@@ -2,7 +2,7 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
-## [Unreleased]
+## [0.5.0] - 2026-12-13
 
 ### Changed
 
