@@ -6,6 +6,12 @@
 
 ### Fixed
 
+- 修掉上一版引入的重连风暴：`loadDevices` 完成时不再 bump `retryTick`。此前「hello → 刷新设备列表 → retryTick++ → 重建 WS → 再 hello」会无限循环，核心被反复重启，表现为 logcat 老是断。
+
+## [Unreleased]
+
+### Fixed
+
 - 「+」新建 Logcat 标签改用「最小空闲编号」：删掉 Logcat 2 后再新建会补回 2，并按编号插回对应位置（不再继续加到 Logcat 4）。
 
 ## [Unreleased]
