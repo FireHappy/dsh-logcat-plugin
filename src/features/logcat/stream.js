@@ -100,6 +100,11 @@ export function createStreamHub(options) {
   const WATCHDOG_TICK_MS = 10_000
   let watchdogTimer = null
   let lastIngestAt = 0
+  /** 诊断用：核心重启次数、从 stdout 读到的字节数、最近一行到达时间。 */
+  let restarts = 0
+  let bytesRead = 0
+  let linesRead = 0
+  let lastLineAt = 0
 
   const log = (level, message) => {
     try {
@@ -222,6 +227,8 @@ export function createStreamHub(options) {
     consecutiveFailures = 0
     restartDelay = 1000
     lastIngestAt = Date.now()
+    lastLineAt = lastIngestAt
+    linesRead += 1
     const parsed = parseCoreLine(line)
     if (parsed === null) {
       log('warn', `dsh-logcat-plugin: ignoring malformed logcat-core line: ${String(line).slice(0, 200)}`)
@@ -281,6 +288,7 @@ export function createStreamHub(options) {
     }
 
     child = spawned
+    restarts += 1
     restartDelay = 1000
     const thisChild = spawned
     let thisReader = null
@@ -357,6 +365,9 @@ export function createStreamHub(options) {
     }
 
     if (spawned.stdout) {
+      spawned.stdout.on('data', (chunk) => {
+        bytesRead += chunk.length
+      })
       thisReader = createInterface({ input: spawned.stdout })
       reader = thisReader
       thisReader.on('line', ingest)
@@ -508,6 +519,14 @@ export function createStreamHub(options) {
       state,
       seq,
       subscribers: subscribers.size,
+      // 诊断：面板「没数据」时先看这些——idleMs 很大说明宿主根本没收到行，
+      // bytesRead 在涨而 idleMs 也涨说明核在写、宿主没读；restarts 说明看门狗在杀核。
+      idleMs: lastIngestAt === 0 ? null : Date.now() - lastIngestAt,
+      lastLineAt: lastLineAt === 0 ? null : new Date(lastLineAt).toISOString(),
+      restarts,
+      bytesRead,
+      linesRead,
+      pid: child === null ? null : child.pid ?? null,
     }),
   }
 }
