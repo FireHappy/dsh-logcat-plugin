@@ -11,7 +11,8 @@
 | 修改范围 | `src/features/logcat/stream.js`、`lib/client.js`（先只加诊断，不改行为）；不改协议 |
 | 分支/工作区 | 本仓库主检出 |
 | 依赖 | 真机 `192.168.3.3:5555`（Wi-Fi adb）；DSH 桌面宿主 |
-| 最近更新 | 2026-12-13 重连竞争与失败计数回归通过；灰白线条猫图标已接入，日志区点击暂停与黄色提示条均按最新要求移除；固定断点重复回放仍待排查，不结案 |
+| 最近更新 | 2026-12-13 19:08 UTF-8 根因修复 + 横幅过滤已提交（bbcbae3 / 34d6f61），面板实时、无横幅；30 分钟稳定性观察进行中 |
+| 旧更新 | 2026-12-13 重连竞争与失败计数回归通过；灰白线条猫图标已接入，日志区点击暂停与黄色提示条均按最新要求移除；固定断点重复回放仍待排查，不结案 |
 | 验证 | node test/m0-harness.mjs && npm test |
 
 ### 现象
@@ -146,6 +147,13 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 
 验证：独立核跑 61s 未退出并打印 `line #1 had invalid UTF-8 bytes (replaced)`；重载插件后宿主核 pid 15317 持续 1m55s 不变；面板开启跟随后最新行 `17:35:24.272` 与墙上时间一致；`npm test` 7/7、harness 54/54。
 
+### 19:02 横幅过滤
+
+- 核丢弃以 `--------- beginning of ` 开头的行：不再封成 `tag=logcat-core` 兜底帧、不拼进上一条 msg、也不刷新 `LAST_LINE_MS`（否则静默检测会被横幅喂活）。
+- 回归 `test/core-banner.test.js`：假 adb 前后插 main/system/crash 三条横幅，断言输出无横幅且真实行完整。
+- 验证：`npm test` 8/8、`node test/m0-harness.mjs` 54/54；重载后面板最新行 `19:07:57.319` 与墙上时间一致，`bannerRows=0`。
+- 30 分钟稳定性观察已启动（每分钟记录一次核 pid/age 与设备最新日志），结果待补。
+
 ### Verification
 - 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
   - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
@@ -183,3 +191,4 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 17:01 · implement · @dsh-logcat-plugin · 收口已验证改动：可恢复EOF由宿主保持WS重启，错误帧不清零失败计数；灰白线条猫图标；按最新要求移除日志单击暂停与黄色提示条。npm test 6/6、harness 54/54、check通过；固定断点重复回放未解决，保持active。
 - 2026-12-13 17:11 · evidence · @dsh-logcat-plugin · CUA+sample 实测：面板冻结于17:10:31.982、设备日志正常、核卡read、adb卡send_shell_command read；--since 取自 tail 末行且不前进导致同一毫秒无限重放；性能基准显示客户端每帧0.43ms、核CPU0.4%，无算法级热点。
 - 2026-12-13 17:36 · evidence · @dsh-logcat-plugin · 根因确认：logcat 缓冲第13647行含非法UTF-8，BufReader::lines() 返回 Err 被当 EOF break，核吐完缓冲即退出，--since 不前进导致无限重放。改为 read_until+lossy 后核稳定61s+、面板实时、npm 7/7、harness 54/54。
+- 2026-12-13 19:08 · implement · @dsh-logcat-plugin · 横幅行过滤完成（不封帧/不拼续行/不刷新LAST_LINE_MS），core-banner 回归通过，npm 8/8、harness 54/54；面板实时无横幅；30分钟观察已启动。
