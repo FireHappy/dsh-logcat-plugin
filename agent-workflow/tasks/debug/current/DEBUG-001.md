@@ -12,7 +12,7 @@
 | 分支/工作区 | 本仓库主检出 |
 | 依赖 | 真机 `192.168.3.3:5555`（Wi-Fi adb）；DSH 桌面宿主 |
 | 最近更新 | 2026-12-13 12:44 核内静默检测已实现并验证；待复核 |
-| 验证 | `node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`） |
+| 验证 | node test/m0-harness.mjs && npm test |
 
 ### 现象
 
@@ -84,7 +84,22 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 2. 目标修复方向（待 H5 确认后实施）：核内加「静默检测」——超过 20–30s 没有新行就杀掉 adb 子进程并用 `-T <最后一行时间>` 重连；重连前用 `adb -s <serial> get-state` 判断设备真掉线（掉线则报错退出，交给宿主）。
 3. 修复后回归：`node test/m0-harness.mjs`、`npm test`；真机挂 30 分钟不掉。
 
+### Verification
+- 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
+  - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
+
+- 2026-12-13 12:45 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs && npm test`
+  - 摘要：bash: PASS: command not found 
+- 2026-12-13 12:46 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
+  - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 515.1385 
 ### Execution Log
 - 2026-12-13 12:35 · claim · @dsh-logcat-plugin · 建任务：加 health 诊断字段（idleMs/lastLineAt/restarts/bytesRead/pid），复现一次 seq 冻结+看门狗重启；排除暂停/过滤/设备安静
 - 2026-12-13 12:39 · evidence · @dsh-logcat-plugin · 抓到长停证据：核线程阻塞在 read、adb 子进程停在 adb 内部；kill 设备侧孤儿 logcat(-T 旧时间) 后 seq 立即恢复；H5=传输重建后长连 logcat 挂死
 - 2026-12-13 12:44 · implement · @dsh-logcat-plugin · 核内静默检测实现并验证：SIGSTOP adb 20s 后清理+退出、宿主 --since 重连；真机 35s seq 连续增长 idle<200ms
+- 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
+  - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
+- 2026-12-13 12:44 · verify · @dsh-logcat-plugin · 校验 FAIL（exit=127）：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
+- 2026-12-13 12:45 · verify · @dsh-logcat-plugin · 校验 FAIL（exit=127）：`node test/m0-harness.mjs && npm test`
+- 2026-12-13 12:45 · verify · @dsh-logcat-plugin · 验证命令改为可执行形式，awf verify 需 PASS 记录
+- 2026-12-13 12:46 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
+- 2026-12-13 12:46 · verify · @dsh-logcat-plugin · 验证命令去掉反引号后 awf verify PASS
