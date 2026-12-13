@@ -2,7 +2,7 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
-## [Unreleased]
+## [0.4.0] - 2026-12-13
 
 ### Added
 
@@ -11,6 +11,11 @@
 - 快捷键 `⌘F`（Windows/Linux `Ctrl+F`）把光标定位到过滤框（不清空、不全选，光标落在文本末尾）。
 - 快捷键 `⌃⌘R`（macOS；Windows/Linux 用 `Ctrl+R`）重置 logcat：在面板内拦截，改为清空并从头重读设备缓冲。`⌘R` 在桌面 App 窗口会被上层加速键吃掉（实测无响应），故以 `⌃⌘R` 为准。
 - 「重置 logcat」按钮（对齐 Android Studio 的 Restart logcat）：日志操作行最右；网络设备先 `adb connect` 拉回，再清空面板与宿主尾缓冲、重启核并从设备缓冲从头重读（不带 `--since`）；`POST /remote/logcat/reset` → `{ok, connected, reset}`。
+
+### Changed
+
+- 移除「重连 adb logcat」按钮：`adb connect` 并入「重置」按钮与 WS 升级路径；快捷键统一挂在面板根节点（`onKeyDownCapture`，与 ⌘⌫/空格/⌘↓ 同一层），不再使用 document 捕获层。
+- 操作行四按钮（暂停/跟随/清空/重置）右对齐，右缘与上一行「列」按钮齐平；状态摘要移到左侧。
 
 ### Fixed
 
