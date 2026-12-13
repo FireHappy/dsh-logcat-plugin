@@ -6,6 +6,8 @@
 
 ### Added
 
+- 过滤框支持 AS Logcat 子集语法：`tag:` `package:` `message:` `pid:` `level:`（error = E 及以上）、`-` 排除、引号包空格；输入时弹出补全（语法 key + 当前日志里的 Tag/应用名，带出现次数），↑↓/Enter/Tab/Esc 操作。
+
 - 快捷键 `⌘F`（Windows/Linux `Ctrl+F`）把光标定位到过滤框（不清空、不全选，光标落在文本末尾）。
 - 快捷键 `⌃⌘R`（macOS；Windows/Linux 用 `Ctrl+R`）重置 logcat：在面板内拦截，改为清空并从头重读设备缓冲。`⌘R` 在桌面 App 窗口会被上层加速键吃掉（实测无响应），故以 `⌃⌘R` 为准。
 - 「重置 logcat」按钮（对齐 Android Studio 的 Restart logcat）：日志操作行最右；网络设备先 `adb connect` 拉回，再清空面板与宿主尾缓冲、重启核并从设备缓冲从头重读（不带 `--since`）；`POST /remote/logcat/reset` → `{ok, connected, reset}`。
