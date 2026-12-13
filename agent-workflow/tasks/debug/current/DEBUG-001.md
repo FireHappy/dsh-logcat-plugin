@@ -4,14 +4,14 @@
 |------|------|
 | 优先级 | P1 |
 | 路由 | full |
-| 状态 | active |
+| 状态 | review |
 | Owner | lead |
 | 协作模式 | single |
 | 来源任务 | 2026-12-13 用户反馈「又停了 / 没暂停也没有刷新」 |
 | 修改范围 | `src/features/logcat/stream.js`、`lib/client.js`（先只加诊断，不改行为）；不改协议 |
 | 分支/工作区 | 本仓库主检出 |
 | 依赖 | 真机 `192.168.3.3:5555`（Wi-Fi adb）；DSH 桌面宿主 |
-| 最近更新 | 2026-12-13 19:08 UTF-8 根因修复 + 横幅过滤已提交（bbcbae3 / 34d6f61），面板实时、无横幅；30 分钟稳定性观察进行中 |
+| 最近更新 | 2026-12-13 19:39 30 分钟观察通过：核 pid 34267 全程唯一、面板最新行与墙上时间一致、无横幅；awf verify PASS，转 review |
 | 旧更新 | 2026-12-13 重连竞争与失败计数回归通过；灰白线条猫图标已接入，日志区点击暂停与黄色提示条均按最新要求移除；固定断点重复回放仍待排查，不结案 |
 | 验证 | node test/m0-harness.mjs && npm test |
 
@@ -154,6 +154,13 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 验证：`npm test` 8/8、`node test/m0-harness.mjs` 54/54；重载后面板最新行 `19:07:57.319` 与墙上时间一致，`bannerRows=0`。
 - 30 分钟稳定性观察已启动（每分钟记录一次核 pid/age 与设备最新日志），结果待补。
 
+### 19:39 30 分钟稳定性观察（通过）
+
+- 观察窗口 19:04–19:34，每 60s 采样一次，共 30 个采样点。
+- `logcat-core` 进程 pid **34267 全程唯一**（结束时 age 33:19），未发生任何重启；修复前是十几秒换一个 pid。
+- 同一时间设备侧持续产出日志；面板最新行 `19:38:24.298` 与墙上时间 `19:38:24` 一致，`beginning of` 横幅行数为 0。
+- `awf verify DEBUG-001` = PASS（`node test/m0-harness.mjs && npm test`）。
+
 ### Verification
 - 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
   - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
@@ -168,6 +175,8 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
   - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 1036.324417 
 - 2026-12-13 13:26 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
   - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 1132.132041
+- 2026-12-13 19:39 · PASS · exit=0 · 命令：node test/m0-harness.mjs && npm test
+  - 摘要：ℹ skipped 0 ℹ todo 0 ℹ duration_ms 9485.146042
 ### Execution Log
 - 2026-12-13 12:35 · claim · @dsh-logcat-plugin · 建任务：加 health 诊断字段（idleMs/lastLineAt/restarts/bytesRead/pid），复现一次 seq 冻结+看门狗重启；排除暂停/过滤/设备安静
 - 2026-12-13 12:39 · evidence · @dsh-logcat-plugin · 抓到长停证据：核线程阻塞在 read、adb 子进程停在 adb 内部；kill 设备侧孤儿 logcat(-T 旧时间) 后 seq 立即恢复；H5=传输重建后长连 logcat 挂死
@@ -192,3 +201,5 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 17:11 · evidence · @dsh-logcat-plugin · CUA+sample 实测：面板冻结于17:10:31.982、设备日志正常、核卡read、adb卡send_shell_command read；--since 取自 tail 末行且不前进导致同一毫秒无限重放；性能基准显示客户端每帧0.43ms、核CPU0.4%，无算法级热点。
 - 2026-12-13 17:36 · evidence · @dsh-logcat-plugin · 根因确认：logcat 缓冲第13647行含非法UTF-8，BufReader::lines() 返回 Err 被当 EOF break，核吐完缓冲即退出，--since 不前进导致无限重放。改为 read_until+lossy 后核稳定61s+、面板实时、npm 7/7、harness 54/54。
 - 2026-12-13 19:08 · implement · @dsh-logcat-plugin · 横幅行过滤完成（不封帧/不拼续行/不刷新LAST_LINE_MS），core-banner 回归通过，npm 8/8、harness 54/54；面板实时无横幅；30分钟观察已启动。
+- 2026-12-13 19:39 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
+- 2026-12-13 19:39 · review · @dsh-logcat-plugin · 30分钟观察通过：核 pid 34267 全程唯一、未重启；面板最新行与墙上一致、无横幅；awf verify PASS；状态转 review 待复核。
