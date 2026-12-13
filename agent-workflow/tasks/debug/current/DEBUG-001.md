@@ -11,7 +11,7 @@
 | 修改范围 | `src/features/logcat/stream.js`、`lib/client.js`（先只加诊断，不改行为）；不改协议 |
 | 分支/工作区 | 本仓库主检出 |
 | 依赖 | 真机 `192.168.3.3:5555`（Wi-Fi adb）；DSH 桌面宿主 |
-| 最近更新 | 2026-12-13 13:22 第二次现场再次证实 transport_id=474 未变、控制/shell/新 logcat 可用、旧 core 在 wait4；已修复 EOF 后永久 child.wait() 并用假 adb 回归通过，受控重载后观察中 |
+| 最近更新 | 2026-12-13 重连竞争与失败计数回归通过；灰白线条猫图标已接入，日志区点击暂停与黄色提示条均按最新要求移除；固定断点重复回放仍待排查，不结案 |
 | 验证 | node test/m0-harness.mjs && npm test |
 
 ### 现象
@@ -116,6 +116,16 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 2. 实机一轮持续监控 transport/seq/bytes/pid 与设备侧 stdout；若再次冻结，先读 core 栈和 adb 进程状态，再决定是否修旧连接活性探测。
 3. 独立复核后再进 review；此刻不归档、不宣称全问题根治。
 
+### 15:36–15:58 追加复现和最小修复
+
+- 用户截图出现 `重连中…` + `[unexpected_eof] adb logcat exited with None`；随后现场 `adb devices` 一度为空，`adb connect 192.168.3.3:5555` 返回 `No route to host`，不能把网络不可达也归为宿主 bug。设备后来恢复在线，仍须覆盖双重重连路径。
+- 核发可恢复 `unexpected_eof` 时，宿主在 stdout `ingest` **先广播错误帧**，客户端 `TabStream` 收到后主动 `socket.close()`；与此同时宿主 `close` 处理器准备重启核。最后一个 WS 订阅者离开会触发 `hub.stop()`，导致竞争。假核测试先复现该分支，改为仅在宿主仍有订阅者时抑制这类可恢复提示，由宿主保持原 WS 负责重启；`device_not_found` 等设备错误照常通知面板。
+- 核以前每收到一行（包括 `error` 帧）就重置 `consecutiveFailures`/`restartDelay`，而每次 `start` 也重置退避。持续退出却总报错误帧时无法累计失败预算；现在**只有收到真实日志行**才重置，退避保持递增。新增 `test/recoverable-eof.test.js` 两个假核测试：错误帧不拆 WS，连续 9 次失败恰好发一次终止错误；测试以 1ms/8ms 注入定时参数，不改变生产默认值。
+- 用户明确要求移除日志区单击暂停（按钮、空格和提示条仍可操作）；制作原创猫形 36×36 SVG，接入 package icon/export 和右侧栏页签图标。以上静态验证 `npm test` 6/6、宿主 harness 54/54、SVG XML 合法；桌面运行 UI 尚待验证，暂不结案。
+
+- 用户提供的猫图标参考是灰白线条猫加左侧日志横线：已替换最初的蓝色实心图，插件包与标签共用该轮廓；保留暂停提示条，仅移除日志列表 onClick 暂停。
+- 验证：`npm test` 6/6、`node test/m0-harness.mjs` 54/54、SVG XML 合法；`plugin_manager set_plugin include:dsh-logcat enabled=true` 已应用。运行 GUI 打开时出现 Host 配对挑战，未绕过；**实际图标/面板视觉与真机长时稳定性仍未验收**。
+
 ### Verification
 - 2026-12-13 12:44 · FAIL · exit=127 · 命令：`node test/m0-harness.mjs`、`npm test`、真机观测（health `idleMs` / `bytesRead` / `restarts`）
   - 摘要：bash: bytesRead: command not found bash: restarts: command not found bash: PASS: command not found 
@@ -149,3 +159,5 @@ adb 传输重建（Wi-Fi 抖动/重连）后，**长连的 `adb logcat` 客户�
 - 2026-12-13 13:22 · evidence · @dsh-logcat-plugin · 第二次现场：transport=474 不变、旧核wait4/旧adb read、独立adb shell与新logcat均可读；假adb EOF后不退出的回归通过，受控重载后真机观察中，不宣称根治
 - 2026-12-13 13:26 · verify · @dsh-logcat-plugin · 校验 PASS（exit=0）：node test/m0-harness.mjs && npm test
 - 2026-12-13 13:27 · verify · @dsh-logcat-plugin · EOF 假 adb 回归及 54 条宿主 harness 通过；真机重载后数十秒正常，但再次停流风险尚未排除，状态保持 active。
+- 2026-12-13 16:11 · implement · @dsh-logcat-plugin · unexpected_eof 由宿主原 WS 静默重启，错误帧不再清零失败预算；新增连续失败测试；按参考换线条猫图标，移除日志点击暂停但保留暂停条；GUI Host 配对未验收。
+- 2026-12-13 17:01 · implement · @dsh-logcat-plugin · 收口已验证改动：可恢复EOF由宿主保持WS重启，错误帧不清零失败计数；灰白线条猫图标；按最新要求移除日志单击暂停与黄色提示条。npm test 6/6、harness 54/54、check通过；固定断点重复回放未解决，保持active。

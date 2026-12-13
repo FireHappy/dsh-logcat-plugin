@@ -4,14 +4,17 @@
   "description": "DSH 插件：Android Logcat 面板（Rust 日志核 + WebView 面板）",
   "license": "MIT",
   "type": "module",
+  "icon": "./icon.svg",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "icon.svg",
     "src",
     "crates",
     "cordis.patch.yml",

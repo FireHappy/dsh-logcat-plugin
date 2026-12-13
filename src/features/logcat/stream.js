@@ -49,6 +49,8 @@ import {
  *   maxFrameLines?: number,
  *   tailLimit?: number,
  *   maxBufferedBytes?: number,
+ *   restartBaseMs?: number,
+ *   restartMaxMs?: number,
  * }} options
  * @returns {StreamHub}
  */
@@ -65,6 +67,8 @@ export function createStreamHub(options) {
     maxFrameLines = MAX_FRAME_LINES,
     tailLimit = MAX_TAIL_LINES,
     maxBufferedBytes = MAX_BUFFERED_BYTES,
+    restartBaseMs = 1000,
+    restartMaxMs = 30_000,
   } = options ?? {}
 
   /** @type {Set<object>} */
@@ -91,7 +95,7 @@ export function createStreamHub(options) {
   let state = 'idle'
   /** 核意外退出后的静默重启计时器与连续失败次数。 */
   let restartTimer = null
-  let restartDelay = 1000
+  let restartDelay = restartBaseMs
   let consecutiveFailures = 0
   /** 静默重启上限：超过后广播错误，交给面板重连兜底。 */
   const MAX_SILENT_RESTARTS = 8
@@ -196,11 +200,6 @@ export function createStreamHub(options) {
 
   /** @param {string} line */
   function ingest(line) {
-    // 收到任何行 = 流已恢复健康：重置连续失败计数与重启退避。
-    consecutiveFailures = 0
-    restartDelay = 1000
-    lastIngestAt = Date.now()
-    lastLineAt = lastIngestAt
     linesRead += 1
     const parsed = parseCoreLine(line)
     if (parsed === null) {
@@ -208,10 +207,17 @@ export function createStreamHub(options) {
       return
     }
     if (parsed.type === 'error') {
-      // 核的 error 帧（契约 §3.4）原样转发并补 streamId。
+      const code = typeof parsed.code === 'string' ? parsed.code : 'unexpected_eof'
+      // unexpected_eof 是核退出前的可恢复通知；有订阅者时 close 处理器会在后台
+      // 重启核。若先把它广播给面板，面板会主动关闭 WS，导致最后一个订阅者
+      // 离开、hub.stop()，与宿主的静默重启相互打断，形成可见的重连循环。
+      if (code === 'unexpected_eof' && subscribers.size > 0) {
+        state = 'error'
+        return
+      }
       broadcast({
         type: 'error',
-        code: typeof parsed.code === 'string' ? parsed.code : 'unexpected_eof',
+        code,
         message: typeof parsed.message === 'string' ? parsed.message : 'logcat-core error',
         streamId,
       })
@@ -219,6 +225,7 @@ export function createStreamHub(options) {
       return
     }
     if (parsed.type === 'lines' && Array.isArray(parsed.lines)) {
+      if (parsed.lines.length === 0) return
       // 兼容核未来直接按契约 §3.1 批量输出的情况。
       for (const line of parsed.lines) {
         seq += 1
@@ -228,6 +235,11 @@ export function createStreamHub(options) {
       seq += 1
       pending.push(toContractLine(parsed, now()))
     }
+    // 只有真实日志行才证明核已恢复健康；错误帧不能清零失败计数。
+    consecutiveFailures = 0
+    restartDelay = restartBaseMs
+    lastIngestAt = Date.now()
+    lastLineAt = lastIngestAt
     if (pending.length >= flushLines) flush()
   }
 
@@ -262,7 +274,6 @@ export function createStreamHub(options) {
 
     child = spawned
     restarts += 1
-    restartDelay = 1000
     const thisChild = spawned
     let thisReader = null
     spawned.stderr?.on?.('data', (chunk) => {
@@ -328,7 +339,7 @@ export function createStreamHub(options) {
     /** 静默重启核：退避 1s→2s→…封顶 30s，订阅者离开即取消。 */
     function scheduleRestart() {
       if (restartTimer !== null) return
-      restartDelay = Math.min(restartDelay * 2, 30_000)
+      restartDelay = Math.min(restartDelay * 2, restartMaxMs)
       restartTimer = setTimeout(() => {
         restartTimer = null
         if (state === 'stopped' || subscribers.size === 0) return
