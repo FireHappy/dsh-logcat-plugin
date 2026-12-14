@@ -4,5 +4,4 @@
 
 | ID | 优先级 | 状态 | Owner | 标题 |
 |----|--------|------|-------|------|
-| DEV-004 | P1 | review | lead | 日志缓存系统设计文档（对标 Android Studio Logcat） |
 | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
