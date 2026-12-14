@@ -64,6 +64,19 @@ test('viewStore：raw 已淘汰已上屏行时，收紧/放宽仍从页面缓存
   assert.deepEqual(store.update(shrunk, ALL_LEVELS, 'alpha', 'tab-a').map((l) => l._id), [1, 3])
 })
 
+test('viewStore：过滤「确定」后删除不命中行（用过滤结果覆盖 view）', () => {
+  const store = client.createViewStore()
+  const raw = [line(1, 'alpha'), line(2, 'beta'), line(3, 'alphabet'), line(4, 'gamma')]
+  // 先按 'a' 缓存全部 4 行。
+  assert.deepEqual(store.update(raw, ALL_LEVELS, 'a', 'tab-a').map((l) => l._id), [1, 2, 3, 4])
+  // 收紧到 alpha 并「确定」：2、4 从缓存删除，不再隐藏保留。
+  const committed = store.update(raw, ALL_LEVELS, 'alpha', 'tab-a', { commit: true })
+  assert.deepEqual(committed.map((l) => l._id), [1, 3])
+  // raw 同时淘汰 1、2 后改用 beta：2 已随「确定」删除，找不回来。
+  const shrunk = [line(3, 'alphabet'), line(4, 'gamma')]
+  assert.deepEqual(store.update(shrunk, ALL_LEVELS, 'beta', 'tab-a'), [])
+})
+
 test('viewStore：放宽时从 raw 补入新命中行，顺序正确且不重复', () => {
   const store = client.createViewStore()
   const raw = [
