@@ -41,7 +41,7 @@ test('viewStore：无过滤时不物化，显示=raw 投影', () => {
   assert.equal(client.filterIsActive(['E'], ''), true)
 })
 
-test('viewStore：收紧时保留命中行对象（增量剔除，不重建）', () => {
+test('viewStore：收紧只隐藏、不删除缓存行（页面缓存语义）', () => {
   const store = client.createViewStore()
   const raw = [line(1, 'alpha'), line(2, 'beta'), line(3, 'alphabet'), line(4, 'gamma')]
   store.update(raw, ALL_LEVELS, '', 'tab-a')
@@ -49,6 +49,19 @@ test('viewStore：收紧时保留命中行对象（增量剔除，不重建）',
   assert.deepEqual(view.map((l) => l._id), [1, 3])
   assert.equal(view[0], raw[0])
   assert.equal(view[1], raw[2])
+})
+
+test('viewStore：raw 已淘汰已上屏行时，收紧/放宽仍从页面缓存恢复', () => {
+  const store = client.createViewStore()
+  const raw = [line(1, 'alpha'), line(2, 'beta'), line(3, 'alphabet'), line(4, 'gamma')]
+  store.update(raw, ALL_LEVELS, 'alpha', 'tab-a')
+  // 模拟 adb 缓存换轮：raw 只剩 3、4（1 已被淘汰）。
+  const shrunk = [line(3, 'alphabet'), line(4, 'gamma')]
+  assert.deepEqual(store.update(shrunk, ALL_LEVELS, 'alpha', 'tab-a').map((l) => l._id), [1, 3])
+  // 放宽：无过滤先投影 raw（只有 3、4），但 1 仍留在页面缓存里。
+  assert.deepEqual(store.update(shrunk, ALL_LEVELS, '', 'tab-a').map((l) => l._id), [3, 4])
+  // 再收紧回 alpha：1 从页面缓存恢复，不依赖 raw。
+  assert.deepEqual(store.update(shrunk, ALL_LEVELS, 'alpha', 'tab-a').map((l) => l._id), [1, 3])
 })
 
 test('viewStore：放宽时从 raw 补入新命中行，顺序正确且不重复', () => {
