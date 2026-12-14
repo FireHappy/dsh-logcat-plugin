@@ -8,11 +8,14 @@
 
 | 工作流 | 任务ID | 优先级 | 状态 | Owner | 任务 |
 |--------|--------|--------|------|-------|------|
+| docs | DEV-004 | P1 | review | lead | 日志缓存系统设计文档（对标 Android Studio Logcat） |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
 
-（无）
+| 工作流 | 任务ID | 优先级 | 状态 | Owner | 任务 |
+|--------|--------|--------|------|-------|------|
+| docs | DEV-004 | P1 | review | lead | 日志缓存系统设计文档（对标 Android Studio Logcat） |
 
 ## 待处理
 
@@ -27,5 +30,5 @@
 | dev | DEV-002 | P0 | M1-A：requestRejection 鉴权门 + 热重载装载验证 | 2026-12-12 完成归档（t3 实现 / t4 复核 PASS / 队长集成修复 + 真实宿主装载与重载实测） |
 | dev | DEV-001 | P0 | M0 通道 spike：插件注册 HTTP 路由 + WS 假日志 | 2026-12-12 完成归档（t1 实现 / t2 复核 PASS） |
 
-*最后更新：2026-12-14 11:43*
+*最后更新：2026-12-14 15:04*
 <!-- awf:status:end -->
