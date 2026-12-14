@@ -111,6 +111,11 @@ adb logcat ──► LogcatService.readLogcat()（流）──► LogcatMessageA
   `-t/-T/-d` 都只是从这块 ring 取数据的不同姿势。
 - AS 自己的内存缓存（Document + MessageBacklog，默认 1 MiB）只服务于**渲染、过滤、重排、
   格式化重放**，不承担"补历史"职责；隐形模式落盘也只是内存的临时换出，不是持久化。
+  - 每个 Logcat 面板实例各有一份 `MessageBacklog`（原始消息，按字节 1 MiB 循环）和
+    `DocumentAppender`（文档文本同样 1 MiB），面板关闭即释放——这就是"每页独立缓存"；
+  - 但**过滤结果不是独立缓存**：`applyFilter()` 只重设 `messageProcessor.logcatFilter` 并
+    `reloadMessages()`，后者把 backlog 的**原始行**重新过滤渲染进文档；所以过滤视图里的
+    旧行同样会随文档/backlog 循环被移除（`LogcatMainPanel.kt:300,312,681-683,691-717`）。
 - 因此 AS 敢把「暂停」做成**停采集**：暂停期间设备 logd 继续滚动，恢复时重新
   `logcat` 从 ring 里把仍在的部分补上来；ring 溢出部分直接接受丢失。
 - 对本项目的启示：我们的**上游同样是设备 logd**（`logcat-core stream` 只是转发）。
