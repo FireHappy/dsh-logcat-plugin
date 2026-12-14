@@ -9,6 +9,7 @@
 | 工作流 | 任务ID | 优先级 | 状态 | Owner | 任务 |
 |--------|--------|--------|------|-------|------|
 | dev | DEV-005 | P1 | review | lead | 日志缓存 Step 1 —— seq 缺口审计垫片 |
+| dev | DEV-006 | P1 | review | lead | 日志缓存双缓存落地（对标 AS Logcat） |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -16,6 +17,7 @@
 | 工作流 | 任务ID | 优先级 | 状态 | Owner | 任务 |
 |--------|--------|--------|------|-------|------|
 | dev | DEV-005 | P1 | review | lead | 日志缓存 Step 1 —— seq 缺口审计垫片 |
+| dev | DEV-006 | P1 | review | lead | 日志缓存双缓存落地（对标 AS Logcat） |
 
 ## 待处理
 
@@ -31,5 +33,5 @@
 | dev | DEV-002 | P0 | M1-A：requestRejection 鉴权门 + 热重载装载验证 | 2026-12-12 完成归档（t3 实现 / t4 复核 PASS / 队长集成修复 + 真实宿主装载与重载实测） |
 | dev | DEV-001 | P0 | M0 通道 spike：插件注册 HTTP 路由 + WS 假日志 | 2026-12-12 完成归档（t1 实现 / t2 复核 PASS） |
 
-*最后更新：2026-12-14 15:23*
+*最后更新：2026-12-14 15:53*
 <!-- awf:status:end -->
