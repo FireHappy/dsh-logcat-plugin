@@ -2,6 +2,16 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [0.7.0] - 2026-12-14
+
+### Added
+
+- 审计垫片与 `__logcatAudit`：hello/linesFrame/gap/backfill/replace/truncate/cleared 事件计数与快照（`test/audit.test.js` 6 例），用于抓 100→99 行丢失这类问题。
+
+### Docs
+
+- 日志缓存系统设计对标 AS Logcat 取证：MessageBacklog（原始消息，1 MiB）与 DocumentAppender（渲染文本，1 MiB）双缓存、过滤在渲染时作用于原始行（`LogcatMainPanel.kt:300,312,691-717`）。
+
 ## [0.6.0] - 2026-12-14
 
 此版本前积压的 Unreleased 条目一并纳入；行为以最终形态为准。
