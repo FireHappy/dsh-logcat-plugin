@@ -88,6 +88,7 @@ node test/m0-harness.mjs
 
 - **面板报 `[device_not_found]`**：Wi-Fi adb 掉线，`adb devices` 里没有该设备。点「重置」或等 15 秒自动重试（会先 `adb connect host:port`）；USB 设备检查线缆与 `adb devices`。
 - **日志不刷新但设备在线**：设备安静（息屏/无 app 打日志）时不会有新行；看面板状态与设备状态是否分开显示，必要时重置。
+- **改了 `crates/logcat-core` 但面板行为没变 / Process 列全空**：宿主 spawn 的是 `crates/logcat-core/target/release/logcat-core` 预编译二进制，改核源码后必须 `npm run build:core`（或 `cargo build --release`）重编，再刷新页面重开流；只改源码不重编不会生效。
 - **`⌘R` 没反应**：见上文 DSH 快捷键占用说明，用 `⌃⌘R` 或改 keybindings。
 - **改完 `lib/index.js` 不生效**：需要重载插件（`plugin_manager` 关/开）或重启宿主，页面刷新只更新前端。
 
