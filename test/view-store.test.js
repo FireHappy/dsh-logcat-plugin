@@ -64,6 +64,18 @@ test('viewStore：raw 已淘汰已上屏行时，收紧/放宽仍从页面缓存
   assert.deepEqual(store.update(shrunk, ALL_LEVELS, 'alpha', 'tab-a').map((l) => l._id), [1, 3])
 })
 
+test('raw 缓存按 1 MiB 字节口径淘汰最旧行', () => {
+  const big = (id) => ({
+    _id: id, t: '12-14 10:00:00.000', level: 'I', tag: 'T', app: 'a', msg: 'x'.repeat(600), pid: 1, tid: 1,
+  })
+  const lines = Array.from({ length: 50 }, (_, i) => big(i + 1))
+  const trimmed = client.trimLinesToBytes(lines, 3000)
+  assert.ok(trimmed.length >= 1 && trimmed.length < lines.length)
+  assert.deepEqual(trimmed.map((l) => l._id), [49, 50])
+  const edge = client.trimLinesToBytes(lines, 1)
+  assert.equal(edge.length, 1, '至少保留最新一行')
+})
+
 test('viewStore：过滤「确定」后删除不命中行（用过滤结果覆盖 view）', () => {
   const store = client.createViewStore()
   const raw = [line(1, 'alpha'), line(2, 'beta'), line(3, 'alphabet'), line(4, 'gamma')]
@@ -75,6 +87,15 @@ test('viewStore：过滤「确定」后删除不命中行（用过滤结果覆�
   // raw 同时淘汰 1、2 后改用 beta：2 已随「确定」删除，找不回来。
   const shrunk = [line(3, 'alphabet'), line(4, 'gamma')]
   assert.deepEqual(store.update(shrunk, ALL_LEVELS, 'beta', 'tab-a'), [])
+})
+
+test('viewStore：非法 level:/pid: 词被忽略，确定时不误清缓存', () => {
+  const store = client.createViewStore()
+  const raw = [line(1, 'alpha'), line(2, 'beta')]
+  store.update(raw, ALL_LEVELS, 'level:zzz', 'tab-a')
+  const committed = store.update(raw, ALL_LEVELS, 'level:zzz', 'tab-a', { commit: true })
+  assert.deepEqual(committed.map((l) => l._id), [1, 2])
+  assert.deepEqual(store.update(raw, ALL_LEVELS, 'pid:abc beta', 'tab-a').map((l) => l._id), [2])
 })
 
 test('viewStore：放宽时从 raw 补入新命中行，顺序正确且不重复', () => {
