@@ -21,7 +21,7 @@
   | `⌃⌘R` / `Ctrl+R` | 重置 logcat（清空并从设备缓冲从头重读） |
   | `Space` | 暂停 / 继续 |
   | `⌘↓` / `Ctrl+↓` | 跟随到最新 |
-  | `⌘+` / `⌘-` | 调整日志字号（7–20） |
+  | `⌘+` / `⌘-` | 调整日志字号（7–20），所有列宽随字号同步缩放 |
   | `⌘A` / `Ctrl+A` | 只选中日志区内容 |
 
   注意：`⌘R` 在 DSH 桌面端被内置命令「刷新当前页面」（`page.refresh`）占用，主进程会先吞掉，插件收不到，因此重置用 `⌃⌘R`。想用 `⌘R` 可在 `~/Library/Application Support/@deepseek-ai/dsh-desktop/keybindings.json` 里把 `page.refresh` 挪到别的组合。
