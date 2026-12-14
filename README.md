@@ -8,7 +8,7 @@
 
 - **实时日志流**：`adb logcat -v threadtime` 流式解析，WebSocket 推送；断线自动重连，网络设备（`host:port`）掉线自动 `adb connect` 自愈。
 - **多标签**：同一会话多个标签各自独立设备/级别/过滤/暂停/跟随；双击或右键重命名。
-- **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `package:` `message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。
+- **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `process:`（旧别名 `package:`/`app:`）`message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。
 - **显示列**：Time / PID-TID / Tag / Process / Level / Message 可勾选，表头可开关；列头英文、配置随会话持久化。
 - **暂停 / 跟随 / 清空 / 重置**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；重置对齐 AS 的 Restart logcat（清空并从设备缓冲从头重读）。
 - **虚拟列表**：只渲染可视区，面板保留最近 10000 行（超出丢最旧），横向滚动时列头同步。
@@ -32,7 +32,7 @@
 |---|---|
 | `glide` | 裸词：Tag / 进程名 / 消息 / PID 任一包含即匹配 |
 | `tag:glide` | Tag 包含 `glide` |
-| `package:com.rokid` / `app:` / `process:` | 进程名包含（应用进程即包名，系统进程为进程名） |
+| `process:com.rokid`（旧别名 `package:` / `app:`） | 进程名包含（应用进程即包名，系统进程为进程名） |
 | `message:boom` / `msg:` | 消息包含 `boom` |
 | `pid:4242` | PID 或 TID 等于 4242 |
 | `level:error` | E 及以上（等价 AS 的 “ERROR or higher”）；支持 `level:warn,error`、`level:W` |

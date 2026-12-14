@@ -78,7 +78,7 @@ Logcat 体验；本插件把这一层独立出来，作为 DSH 的页签工具�
 | `tag:foo` | Tag 包含 foo（大小写不敏感） |
 | `-tag:foo` | 排除匹配 |
 | `message:foo` / `message:"two words"` | 消息包含（含空格用引号） |
-| `package:com.example` | 进程名，含 `com.example:remote` 子进程 |
+| `process:com.example`（旧别名 `package:` / `app:`） | 进程名，含 `com.example:remote` 子进程 |
 | `pid:1234` | 进程号 |
 | `level:E` | 级别恰为 E（V/D/I/W/E/F） |
 | `level:E+` | 级别 ≥ E |
@@ -120,7 +120,7 @@ Logcat 体验；本插件把这一层独立出来，作为 DSH 的页签工具�
 ### 3.8 主题与快捷键
 
 - 跟随 DSH 明暗主题（系统变量）；等宽字体 `SF Mono / JetBrains Mono` 回退链。
-- 过滤框语法（对齐 AS Logcat 子集）：裸词匹配 Tag/应用/消息/PID；`tag:` `package:`(`app:`) `message:`(`msg:`) `pid:` `level:`（error 为 E 及以上，支持逗号列表）；`-` 前缀表示排除；值可用引号包住空格。输入时给语法 key 与当前日志里的 Tag/应用名补全（带出现次数），↑↓ 选择、Enter/Tab 填入、Esc 收起。
+- 过滤框语法（对齐 AS Logcat 子集）：裸词匹配 Tag/应用/消息/PID；`tag:` `process:`(`package:`/`app:` 旧别名) `message:`(`msg:`) `pid:` `level:`（error 为 E 及以上，支持逗号列表）；`-` 前缀表示排除；值可用引号包住空格。输入时给语法 key 与当前日志里的 Tag/应用名补全（带出现次数），↑↓ 选择、Enter/Tab 填入、Esc 收起。
 - 快捷键（已实现）：`Space` 暂停/继续、`⌘⌫` 清空、`⌃⌘R` 重置 logcat（清空并从头重读设备缓冲；`⌘R` 在桌面 App 里被上层加速键吃掉）、`⌘F` 聚焦过滤框（光标到末尾，不全选）、`⌘↓` 跟随到底、`⌘+/-` 调整字号；`⌘F` 搜索、`⌘E` 导出、`↑/↓` 搜索跳转留待 V2。
 - 快捷键仅在面板获得焦点、且焦点不在输入框/可编辑区域时生效（避免 `Space` 与滚动冲突）。
 
@@ -203,7 +203,7 @@ Logcat 体验；本插件把这一层独立出来，作为 DSH 的页签工具�
 |---|---|---|
 | 设备发现 / 切换 | 已实现 | `adb devices -l`，下拉选择；无设备给中性提示 |
 | 级别过滤 | 已实现 | V/D/I/W/E 按钮 + `level:` 表达式（E 及以上语义与 AS 一致） |
-| 文本过滤 + AS 语法 | 已实现（子集） | 裸词、`tag:` `package:`/`app:` `message:`/`msg:` `pid:` `level:`、`-` 排除、引号；`process:`/`subsystem:` 等 iOS 字段未做 |
+| 文本过滤 + AS 语法 | 已实现（子集） | 裸词、`tag:` `process:`（旧别名 `package:`/`app:`）`message:`/`msg:` `pid:` `level:`、`-` 排除、引号；`subsystem:` 等 iOS 字段未做 |
 | 输入补全 | 已实现 | 语法 key / 当前日志 Tag 与进程名（带次数），↑↓/Enter/Tab/Esc |
 | 暂停 / 跟随 / 清空 / 重置 | 已实现 | 暂停期间后台收行并在恢复时合并；重置对齐 AS Restart logcat（清空 + 从头重读） |
 | 虚拟列表 / 大流量 | 已实现 | 只渲染可视区；面板保留 10000 行（超出丢最旧） |
