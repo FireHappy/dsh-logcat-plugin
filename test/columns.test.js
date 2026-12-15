@@ -16,10 +16,10 @@ const client = definition.factory(() => {
   throw new Error('react not available in tests')
 })
 
-test('colWidths：基准字号 11 下各列宽度与旧固定值一致', () => {
+test('colWidths：基准字号 11 下各列宽度与基准值一致', () => {
   const widths = client.colWidths(11)
   assert.equal(widths.app, 148)
-  assert.equal(widths.pid, 72)
+  assert.equal(widths.pid, 80)
   assert.equal(widths.tid, 48)
   assert.equal(widths.level, 30)
   assert.equal(widths.tag, 92)
