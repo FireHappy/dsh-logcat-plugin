@@ -4,6 +4,22 @@
 
 面板对标 Android Studio 的 Logcat：设备切换、级别过滤、AS 同形过滤表达式、多标签、暂停/跟随/重置、虚拟列表实时滚动。
 
+## 截图
+
+![Logcat 面板全貌：多页签、设备状态、过滤栏与实时日志列表（真机 Wi-Fi adb）](assets/screenshots/log-overview.png)
+
+| 实时日志 | 阅读模式（导入日志） |
+|---|---|
+| ![实时日志面板：设备下拉、过滤栏、列头与日志行](assets/screenshots/live-logcat.png) | ![阅读模式：导入的日志文件开成只读页签](assets/screenshots/reading-mode.png) |
+
+![设备下拉：列出 adb 设备，末行「＋ 通过 IP 连接…」](assets/screenshots/device-dropdown.png)
+
+![通过 IP 连接 ADB 设备](assets/screenshots/ip-connect.png)
+
+![过滤补全：输入 process: 时列出进程名与该进程的日志行数](assets/screenshots/filter-suggest.png)
+
+> 以上是 macOS 上 DSH Desktop 0.3.0-rc.2 的真实窗口截图，已裁到 Logcat 面板：实时日志连的是真机（Wi-Fi adb）；阅读模式导入的是 Android Studio 导出的日志（289 行）。
+
 ## 功能
 
 - **实时日志流**：`adb logcat -v threadtime` 流式解析，WebSocket 推送；断线自动重连，网络设备（`host:port`）掉线自动 `adb connect` 自愈。
@@ -47,6 +63,13 @@
 
 输入时会弹出补全：没写 key 时给语法 key 与当前日志里的 Tag/进程名（带出现次数），写了 key 只给该字段候选（`level:` 给 verbose/debug/info/warn/error）。`↑↓` 选择、`Enter`/`Tab` 填入、`Esc` 收起。
 
+## 环境与版本
+
+- **系统：仅 macOS。** 目前只在 macOS 上开发与验证，Rust 日志核按 macOS 构建，未适配 Windows / Linux。
+- **DSH：DeepSeek Harness Desktop 0.3.0-rc.2。** 在这个版本上开发与验证（用到它的右侧栏 slot、`connection.browserAuth` 与宿主文件路径桥）；其他版本未验证。
+- **`adb`**：需要在 `PATH` 里（Android platform-tools，`adb devices` 可用）；插件不内置 adb。
+- **Rust 工具链（`cargo`）**：仓库不提交 `target/` 预编译二进制，从源码安装或修改 `crates/logcat-core` 后必须本机编译（`npm run build:core`）。
+
 ## 安装
 
 插件以 `link:` 方式装在 DSH profile 里（`~/.dsh/profiles/desktop/package.json`）：
@@ -58,19 +81,46 @@
 - 前端改动（`lib/client.js`）：页面刷新即可（宿主按 mtime 重建客户端 bundle）。
 - 宿主/核改动（`lib/index.js`、`crates/`）：用 `plugin_manager` 关/开一次 `include:dsh-logcat` 重载，或重启 DSH。
 
-## 架构
+## 设计
 
-- `crates/logcat-core/` — Rust 日志核：`devices`（`adb devices -l`）、`stream`（`adb logcat -v threadtime` 流式解析、续行合并、级别/pid 预过滤、`--since` 断点续读）、`clear`；逐行输出 NDJSON。
-- `lib/index.js` — 宿主：spawn 日志核、注册 `/remote/logcat/{health,devices,connect,clear,reset,file}` 路由与 WS 转发、`requestRejection` 鉴权门、按 serial 复用流 hub、看门狗与静默重启。
-- `lib/client.js` — 面板：纯 `h()` 手写 React（无 JSX、无构建），设备/级别/过滤/列/虚拟列表/快捷键。
-- `src/features/logcat/` — 从 OpenIDEA（Apache-2.0）移植的纯逻辑与协议常量。
-- `docs/sidecar-contract.md` — 宿主 ↔ 核 ↔ 面板的契约（HTTP 路由、WS 帧、错误码）。
+### 分层
 
-数据流：
+| 层 | 位置 | 职责 |
+|---|---|---|
+| 日志核 | `crates/logcat-core/` | Rust 可执行：`devices`（`adb devices -l`）、`stream`（`adb logcat -v threadtime` 流式解析、续行合并、级别/pid 预过滤、`--since` 断点续读）、`clear`；逐行输出 NDJSON。 |
+| 宿主 | `lib/index.js` | Cordis 插件：spawn 日志核；注册 `/remote/logcat/{health,devices,connect,clear,reset,file}` 路由与 WS 升级；`requestRejection` 同源鉴权门（复用 DSH 的 connection browserAuth）；按 serial 复用流 hub（同设备多标签共用一条 adb 流）；看门狗与静默重启。 |
+| 面板 | `lib/client.js` | 纯 `h()` 手写 React（无 JSX、无构建）：标签、设备、级别、过滤表达式与补全、列设置、虚拟列表、快捷键、导入导出与阅读模式。 |
+| 纯逻辑 | `src/features/logcat/` | 从 OpenIDEA（Apache-2.0）移植的过滤/查询等纯函数与协议常量，`npm test` 直接单测。 |
+
+### 数据流
 
 ```
-手机 adb logcat ──▶ logcat-core ──NDJSON──▶ 宿主 hub ──WS lines/hello──▶ 面板虚拟列表
+手机 adb logcat ──▶ logcat-core ──NDJSON──▶ 宿主 hub(serial) ──WS hello/backfill + lines──▶ 面板虚拟列表
+                                                          └─ 路由：devices / connect / reset / clear / file
+浏览器拖入 .log ──▶ File.text() ──▶ parseImportedLog ──▶ 只读「阅读模式」页签
 ```
+
+### 缓存与淘汰
+
+- 每个页签的 `tab.lines` 是完整 raw 缓存，也是过滤与读取的唯一全量来源；上屏行是 raw 经级别/文本过滤后的投影，过滤结果另有一份 `createViewStore` 视图缓存（切页签即重置）。改过滤不会丢掉 raw。
+- raw 与阅读模式导入使用同一套口径：**1 MiB 字节预算 + 10000 行上限**，超出从最旧行丢弃（`trimLinesToBytes(truncateLines(lines))`）。
+- 虚拟列表只渲染可视窗口（`windowRange`），横向滚动时列头同步。
+- 与 Android Studio 的对标、序号/缺口审计、单源 store 等设计讨论与决策记录在 [`docs/log-cache-design.md`](docs/log-cache-design.md)。
+
+### 阅读模式与持久化
+
+- 导入（拖拽或工具栏图标）只解析文本、不连设备；支持插件自身导出、Android Studio 导出（带 Process 列）、`logcat -v threadtime` 三种文本格式。
+- 阅读模式页签 `kind = 'reading'`，`title` 为文件名；配置只持久化标签/过滤/级别/列/字号/暂停/跟随与阅读标签的 `sourcePath`，**不存日志行**。刷新/重开面板时通过 `GET /remote/logcat/file?path=<绝对路径>`（仅绝对路径，上限 64 MiB）重读源文件；读不到就移除该页签并提示。
+- 面板配置按「会话 + 面板槽位」存 `localStorage`（`dsh-logcat.panel.<sessionId>:slot-<n>`）。
+- 「通过 IP 连接」：面板只提交 `host[:port]`，宿主校验后执行 `adb connect`（省略端口默认 5555），成功后自动选中该设备；失败原文回显在弹窗。
+
+### 文档
+
+- [`docs/requirements.md`](docs/requirements.md) — 需求规格（功能需求、验收标准、里程碑）。
+- [`docs/sidecar-contract.md`](docs/sidecar-contract.md) — 宿主 ↔ 日志核 ↔ 面板契约（HTTP 路由、WS 帧、错误码）。
+- [`docs/log-cache-design.md`](docs/log-cache-design.md) — 日志缓存系统设计（AS 源码取证、取舍与决策）。
+- [`docs/data-source-decision.md`](docs/data-source-decision.md) — 数据源与宿主层安全模型决策记录。
+- [`docs/m0-spike-report.md`](docs/m0-spike-report.md) — M0 通道 spike 报告：插件注册 HTTP 路由 + WebSocket 升级。
 
 ## 构建与测试
 
@@ -92,7 +142,7 @@ node test/m0-harness.mjs
 
 - **面板报 `[device_not_found]`**：Wi-Fi adb 掉线，`adb devices` 里没有该设备。点「重置」或等 15 秒自动重试（会先 `adb connect host:port`）；USB 设备检查线缆与 `adb devices`。
 - **「通过 IP 连接」连不上**：确认手机与电脑在同一局域网、手机已开启「无线调试」（或先用 USB 执行 `adb tcpip 5555`）；弹窗会原样显示 `adb connect` 的失败原因（例如 `Connection refused` / `No route to host`）。
-- **日志不刷新但设备在线**：设备安静（息屏/无 app 打日志）时不会有新行；看面板状态与设备状态是否分开显示，必要时重置。
+- **日志不刷新但设备在线**：设备安静（息屏/无 app 打日志）时不会有新行；确认面板顶部显示「在线」，可点「刷新」（`⌃⌘R`）重读缓冲，或按空格恢复后合并新行。
 - **改了 `crates/logcat-core` 但面板行为没变 / Process 列全空**：宿主 spawn 的是 `crates/logcat-core/target/release/logcat-core` 预编译二进制，改核源码后必须 `npm run build:core`（或 `cargo build --release`）重编，再刷新页面重开流；只改源码不重编不会生效。
 - **`⌘R` 没反应**：见上文 DSH 快捷键占用说明，用 `⌃⌘R` 或改 keybindings。
 - **改完 `lib/index.js` 不生效**：需要重载插件（`plugin_manager` 关/开）或重启宿主，页面刷新只更新前端。
@@ -101,9 +151,10 @@ node test/m0-harness.mjs
 
 - [x] Rust 日志核（devices / stream / clear，真机 ~50k 行/s 压测）
 - [x] 宿主路由 + WS 转发 + 鉴权门 + 静默重启/看门狗
-- [x] 面板 UI：多标签、过滤表达式与补全、列设置、虚拟列表、快捷键、重置/掉线自愈
-- [ ] 会话内搜索（`⌘F` 目前聚焦过滤框，非全文搜索）
-- [ ] iOS / 其他日志源
+- [x] 面板 UI：多标签、过滤表达式与补全、列设置、虚拟列表、快捷键、刷新/掉线自愈
+- [x] 导入 / 导出日志与只读阅读模式（刷新后按 `sourcePath` 重读源文件，文件不在就移除页签）
+- [x] 通过 IP 连接 ADB 设备
+- 限制：仅 macOS（见上文「环境与版本」）；仅 Android 日志源；`⌘F` 聚焦过滤框（过滤即搜索，没有会话内全文搜索）；不支持 iOS 等其他日志源。
 
 ## License
 
