@@ -1,6 +1,6 @@
 {
   "name": "dsh-logcat-plugin",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "DSH 插件：Android Logcat 面板（Rust 日志核 + WebView 面板）",
   "license": "MIT",
   "type": "module",

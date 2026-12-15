@@ -2,6 +2,19 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [0.8.0] - 2026-12-15
+
+### Added
+
+- **通过 IP 连接设备**：设备下拉末行「＋ 通过 IP 连接…」→ 弹窗输入 `ip` 或 `ip:port`（省略端口默认 5555）→ 宿主 `POST /remote/logcat/connect` 执行 `adb connect`（10s 超时、地址校验、错误归一化）；成功后刷新设备列表并自动切到该设备，失败在弹窗内显示 adb 原文；记住上次成功地址（DEV-007）。
+- **raw + view 双缓存**（对标 AS Logcat 的 MessageBacklog / DocumentAppender）：过滤编辑期只改可见性、不删缓存行；过滤「确定」（回车/失焦）后用结果覆盖 view 并删除不命中行；raw 淘汰不联动上屏缓存；两个缓存各 1 MiB 字节预算；非法 `level:` / `pid:` 词忽略，避免过滤恒假误清。
+
+### Fixed
+
+- 字号缩放（⌘+ / ⌘-）时所有列宽按 11px 基准等比同步缩放（Process/PID/TID/Level/Tag 固定列 + Time 23 列），此前只有时间列跟随字号。
+- 暗色主题下「连接」按钮白底白字不可见：`--dsw-alias-brand-primary` 在暗色主题近白（`#f9fafb`），文字改为 `light-dark` 反色并加字重。
+- 过滤收紧时不再删除已上屏行；raw 淘汰后放宽过滤仍能从页面缓存恢复。
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

@@ -10,7 +10,6 @@
 |--------|--------|--------|------|-------|------|
 | dev | DEV-005 | P1 | review | lead | 日志缓存 Step 1 —— seq 缺口审计垫片 |
 | dev | DEV-006 | P1 | review | lead | 日志缓存双缓存落地（对标 AS Logcat） |
-| dev | DEV-007 | P1 | review | lead | 设备下拉「通过 IP 连接」：POST /logcat/connect + 连接弹窗 |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -19,7 +18,6 @@
 |--------|--------|--------|------|-------|------|
 | dev | DEV-005 | P1 | review | lead | 日志缓存 Step 1 —— seq 缺口审计垫片 |
 | dev | DEV-006 | P1 | review | lead | 日志缓存双缓存落地（对标 AS Logcat） |
-| dev | DEV-007 | P1 | review | lead | 设备下拉「通过 IP 连接」：POST /logcat/connect + 连接弹窗 |
 
 ## 待处理
 
@@ -34,6 +32,7 @@
 | debug | DEBUG-001 | P1 | Logcat 流周期性停止刷新（adb 在线、面板未暂停） | 2026-12-13 |
 | dev | DEV-002 | P0 | M1-A：requestRejection 鉴权门 + 热重载装载验证 | 2026-12-12 完成归档（t3 实现 / t4 复核 PASS / 队长集成修复 + 真实宿主装载与重载实测） |
 | dev | DEV-001 | P0 | M0 通道 spike：插件注册 HTTP 路由 + WS 假日志 | 2026-12-12 完成归档（t1 实现 / t2 复核 PASS） |
+| dev | DEV-007 | P1 | 设备下拉「通过 IP 连接」：POST /logcat/connect + 连接弹窗 | 0000-00-00 |
 
-*最后更新：2026-12-15 10:59*
+*最后更新：2026-12-15 11:06*
 <!-- awf:status:end -->
