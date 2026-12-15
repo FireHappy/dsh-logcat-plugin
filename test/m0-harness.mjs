@@ -4,8 +4,8 @@
  *
  * 做的事：
  *   1. 用 mock ctx（inject / effect / webServer / connection）加载 lib/index.js，断言插件
- *      声明 webServer + connection 注入、无 default 导出，并注册 health / devices / clear
- *      三条 HTTP 路由与 stream 升级路由。
+ *      声明 webServer + connection 注入、无 default 导出，并注册 health / devices /
+ *      connect / clear / reset 五条 HTTP 路由与 stream 升级路由。
  *   2. 起真实 node:http 服务挂上插件 handler，用**假核**（模拟 logcat-core 的
  *      `devices` / `stream` 子命令）验证：
  *        - health JSON（version + streams）；
@@ -39,6 +39,7 @@ import {
   admitRequest,
   apply,
   connectionServiceOf,
+  createConnectHandler,
   createResetHandler,
   inject,
   isLocalRequest,
@@ -644,9 +645,9 @@ try {
   })
 
   // 2) 加载插件（同步注册路由）；主场景 mock 无 connection，走 Host 回退
-  await checkAsync('apply(ctx) 无异常且注册 4 条 HTTP route + 1 条 upgrade', () => {
+  await checkAsync('apply(ctx) 无异常且注册 5 条 HTTP route + 1 条 upgrade', () => {
     apply(ctx, { spawn: mainFake.spawn, corePath: CORE_PATH })
-    assert.equal(routes.size, 4, `routes=${[...routes.keys()].join(',')}`)
+    assert.equal(routes.size, 5, `routes=${[...routes.keys()].join(',')}`)
     assert.equal(upgrades.size, 1, `upgrades=${[...upgrades.keys()].join(',')}`)
   })
 
@@ -671,6 +672,13 @@ try {
     assert.equal(route.handler.length, 2, 'handler 应为 (req, res)')
   })
 
+  await check('connect 路由 kind=exact path=/remote/logcat/connect', () => {
+    const route = routes.get('/remote/logcat/connect')
+    assert.ok(route, 'connect 路由未注册')
+    assert.equal(route.kind, 'exact')
+    assert.equal(route.handler.length, 2, 'handler 应为 (req, res)')
+  })
+
   await check('clear 路由 kind=exact path=/remote/logcat/clear', () => {
     const route = routes.get('/remote/logcat/clear')
     assert.ok(route, 'clear 路由未注册')
@@ -688,6 +696,11 @@ try {
   await check('createResetHandler 是具名导出工厂', () => {
     assert.equal(typeof createResetHandler, 'function')
     assert.equal(typeof createResetHandler(undefined, { hubs: new Map(), spawnImpl: () => {} }), 'function')
+  })
+
+  await check('createConnectHandler 是具名导出工厂', () => {
+    assert.equal(typeof createConnectHandler, 'function')
+    assert.equal(typeof createConnectHandler(undefined, { spawnImpl: () => {} }), 'function')
   })
 
   await check('stream 升级路由 path=/remote/logcat/stream', () => {

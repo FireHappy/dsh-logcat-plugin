@@ -7,6 +7,7 @@
 ## 功能
 
 - **实时日志流**：`adb logcat -v threadtime` 流式解析，WebSocket 推送；断线自动重连，网络设备（`host:port`）掉线自动 `adb connect` 自愈。
+- **设备接入**：下拉自动列出 `adb devices -l` 的设备；末行「＋ 通过 IP 连接…」打开弹窗输入 `ip` 或 `ip:port`（省略端口默认 5555），由宿主执行 `adb connect`，成功后自动切到该设备、失败在弹窗内显示 adb 原文。
 - **多标签**：同一会话多个标签各自独立设备/级别/过滤/暂停/跟随；双击或右键重命名。
 - **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `process:`（旧别名 `package:`/`app:`）`message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。
 - **显示列**：Time / PID-TID / Tag / Process / Level / Message 可勾选，表头可开关；列头英文、配置随会话持久化。
@@ -87,6 +88,7 @@ node test/m0-harness.mjs
 ## 已知问题 / 排障
 
 - **面板报 `[device_not_found]`**：Wi-Fi adb 掉线，`adb devices` 里没有该设备。点「重置」或等 15 秒自动重试（会先 `adb connect host:port`）；USB 设备检查线缆与 `adb devices`。
+- **「通过 IP 连接」连不上**：确认手机与电脑在同一局域网、手机已开启「无线调试」（或先用 USB 执行 `adb tcpip 5555`）；弹窗会原样显示 `adb connect` 的失败原因（例如 `Connection refused` / `No route to host`）。
 - **日志不刷新但设备在线**：设备安静（息屏/无 app 打日志）时不会有新行；看面板状态与设备状态是否分开显示，必要时重置。
 - **改了 `crates/logcat-core` 但面板行为没变 / Process 列全空**：宿主 spawn 的是 `crates/logcat-core/target/release/logcat-core` 预编译二进制，改核源码后必须 `npm run build:core`（或 `cargo build --release`）重编，再刷新页面重开流；只改源码不重编不会生效。
 - **`⌘R` 没反应**：见上文 DSH 快捷键占用说明，用 `⌃⌘R` 或改 keybindings。
