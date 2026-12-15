@@ -7,3 +7,4 @@
 | DEV-005 | P1 | review | lead | 日志缓存 Step 1 —— seq 缺口审计垫片 |
 | DEV-006 | P1 | review | lead | 日志缓存双缓存落地（对标 AS Logcat） |
 | DEV-008 | P2 | review | lead | IP 连接浮层贴设备下拉框正下方（宽度与下拉框一致） |
+| DEV-009 | P2 | review | lead | 缩略日志格：hover 显示全文 + 复制还原原文 |
