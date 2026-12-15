@@ -10,6 +10,7 @@
 |--------|--------|--------|------|-------|------|
 | dev | DEV-005 | P1 | review | lead | 日志缓存 Step 1 —— seq 缺口审计垫片 |
 | dev | DEV-006 | P1 | review | lead | 日志缓存双缓存落地（对标 AS Logcat） |
+| dev | DEV-008 | P2 | review | lead | IP 连接浮层贴设备下拉框正下方（宽度与下拉框一致） |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -18,6 +19,7 @@
 |--------|--------|--------|------|-------|------|
 | dev | DEV-005 | P1 | review | lead | 日志缓存 Step 1 —— seq 缺口审计垫片 |
 | dev | DEV-006 | P1 | review | lead | 日志缓存双缓存落地（对标 AS Logcat） |
+| dev | DEV-008 | P2 | review | lead | IP 连接浮层贴设备下拉框正下方（宽度与下拉框一致） |
 
 ## 待处理
 
@@ -34,5 +36,5 @@
 | dev | DEV-001 | P0 | M0 通道 spike：插件注册 HTTP 路由 + WS 假日志 | 2026-12-12 完成归档（t1 实现 / t2 复核 PASS） |
 | dev | DEV-007 | P1 | 设备下拉「通过 IP 连接」：POST /logcat/connect + 连接弹窗 | 0000-00-00 |
 
-*最后更新：2026-12-15 11:06*
+*最后更新：2026-12-15 11:39*
 <!-- awf:status:end -->
