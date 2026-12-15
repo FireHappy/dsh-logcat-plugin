@@ -13,7 +13,7 @@
 - **多标签**：同一会话多个标签各自独立设备/级别/过滤/暂停/跟随；双击或右键重命名。
 - **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `process:`（旧别名 `package:`/`app:`）`message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。
 - **显示列**：Time / PID-TID / Tag / Process / Level / Message 可勾选，表头可开关；列头英文、配置随会话持久化。
-- **暂停 / 跟随 / 清空 / 重置**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；重置按钮是「环形弧 + 播放三角」的图标（对齐 AS / JetBrains 的 Restart 动作，仅图标、tooltip 注明 `⌃⌘R`），对齐 AS 的 Restart logcat（清空并从设备缓冲从头重读）；它也是唯一的刷新类按钮——原行 1 的「刷新设备列表」↻ 已移除（重置内部会刷新设备列表；窗口回焦、流就绪、15 秒自动重试、IP 连接后也会自动刷新设备列表）。
+- **暂停 / 跟随 / 清空 / 刷新**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；刷新按钮在设备下拉框右侧，是「环形弧 + 播放三角」的图标（对齐 AS / JetBrains 的 Restart 动作，仅图标、tooltip 注明 `⌃⌘R`）：点击后先查一次 adb 设备状态——adb 在线就跳过 `adb connect`，只刷新 logcat（清空并从设备缓冲从头重读）；adb 掉线（`offline`/`unauthorized`/不在列表）才先 `adb connect` 再刷新（USB 设备没有 adb connect 这一步，由 adb 重新枚举 + 15 秒自动重试恢复）。它也是唯一的刷新类按钮——原行 1 的「刷新设备列表」↻ 已移除（刷新内部会 `loadDevices()` 刷新设备列表；窗口回焦、流就绪、15 秒自动重试、IP 连接后也会自动刷新设备列表）。
 - **导入 / 导出**：工具栏上的两个图标。导出把当前过滤视图写成 `logcat-YYYYMMDD-HHmmss.log`（threadtime 文本 + `#` 头部）；导入 `.log` / `.txt` 会新开一个只读「阅读模式」标签（页签标题 = 文件名，标题前有书本图标标明阅读模式），不连接设备，仍可过滤、复制；导入的行同样进 raw 缓存（1 MiB 字节预算 + 10000 行上限，超出丢最早，导入提示会写明丢弃行数）。可解析本插件导出、Android Studio 导出（`YYYY-MM-DD HH:MM:SS.mmm  PID-TID  L  TAG  PROCESS  MSG`，带 Process 列）和 `logcat -v threadtime` 文本。只读标签的源文件路径随面板配置保存：刷新/重开面板时按路径重读源文件（不还原上次内容）；源文件不存在就不恢复这个只读标签（`GET /remote/logcat/file?path=<绝对路径>`，上限 64 MiB）。
 - **虚拟列表**：只渲染可视区；raw/view 缓存各按 1 MiB 字节预算淘汰最旧（另设 10000 行安全上限；阅读模式导入同样适用），横向滚动时列头同步。
 - **快捷键**（面板内，焦点在面板时生效）：
@@ -22,13 +22,13 @@
   |---|---|
   | `⌘F` / `Ctrl+F` | 光标定位到过滤框（落在文本末尾） |
   | `⌘⌫` / `Ctrl+⌫` | 清空面板与服务端尾缓冲 |
-  | `⌃⌘R` / `Ctrl+R` | 重置 logcat（清空并从设备缓冲从头重读） |
+  | `⌃⌘R` / `Ctrl+R` | 刷新 logcat（adb 在线只刷新 logcat；adb 掉线先重连 adb 再刷新） |
   | `Space` | 暂停 / 继续 |
   | `⌘↓` / `Ctrl+↓` | 跟随到最新 |
   | `⌘+` / `⌘-` | 调整日志字号（7–20），所有列宽随字号同步缩放 |
   | `⌘A` / `Ctrl+A` | 只选中日志区内容 |
 
-  注意：`⌘R` 在 DSH 桌面端被内置命令「刷新当前页面」（`page.refresh`）占用，主进程会先吞掉，插件收不到，因此重置用 `⌃⌘R`。想用 `⌘R` 可在 `~/Library/Application Support/@deepseek-ai/dsh-desktop/keybindings.json` 里把 `page.refresh` 挪到别的组合。
+  注意：`⌘R` 在 DSH 桌面端被内置命令「刷新当前页面」（`page.refresh`）占用，主进程会先吞掉，插件收不到，因此刷新用 `⌃⌘R`。想用 `⌘R` 可在 `~/Library/Application Support/@deepseek-ai/dsh-desktop/keybindings.json` 里把 `page.refresh` 挪到别的组合。
 
 ## 过滤语法
 

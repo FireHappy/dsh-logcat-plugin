@@ -1068,12 +1068,16 @@ try {
   // 12) POST reconnect：网络设备先 adb connect，再重启核（--since 续读）
   // -------------------------------------------------------------------------
 
-  await checkAsync('POST /remote/logcat/reset：网络设备先 adb connect + 广播 cleared + 核重启（不带 --since）', async () => {
-    await withScenario({}, async ({ port: scenarioPort, fake }) => {
+  await checkAsync('POST /remote/logcat/reset：adb 掉线（offline）→ 先 adb connect + 广播 cleared + 核重启（不带 --since）', async () => {
+    const offlineCore = createFakeCore({ devices: [{ serial: SERIAL, state: 'offline' }] })
+    await withScenario({ fakeCore: offlineCore }, async ({ port: scenarioPort, fake }) => {
       const ws = await wsHandshake(scenarioPort, { path: STREAM_PATH_WITH_SERIAL })
       try {
         await ws.client.nextJson('hello')
         await ws.client.waitFor((frame) => frame.type === 'lines', 'lines before reset')
+        const connects = () =>
+          fake.invocations.filter(([command, sub]) => command === 'adb' && sub === 'connect').length
+        const before = connects()
         const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
           method: 'POST',
           body: { serial: SERIAL },
@@ -1082,12 +1086,10 @@ try {
         const body = JSON.parse(response.body)
         assert.equal(body.ok, true)
         assert.deepEqual(body.reset, [SERIAL])
-        assert.equal(body.connected.length, 1, '网络设备应尝试 adb connect')
+        assert.equal(body.connected.length, 1, '网络设备掉线时应尝试 adb connect')
         assert.equal(body.connected[0].serial, SERIAL)
-        assert.ok(
-          fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'connect'),
-          '应 spawn adb connect',
-        )
+        assert.notEqual(body.connected[0].skipped, true, 'adb 掉线时不应跳过 adb connect')
+        assert.equal(connects(), before + 1, 'reset 自身应 spawn 一次 adb connect')
         const cleared = await ws.client.waitFor((frame) => frame.type === 'cleared', 'cleared after reset')
         assert.equal(cleared.streamId, 's1')
         assert.equal(fake.streamKilled, true, '重置应先杀掉旧核')
@@ -1106,6 +1108,69 @@ try {
     })
   })
 
+  await checkAsync('POST /remote/logcat/reset：adb 仍在线（state=device）→ 跳过 adb connect，只刷新 logcat', async () => {
+    await withScenario({}, async ({ port: scenarioPort, fake }) => {
+      const ws = await wsHandshake(scenarioPort, { path: STREAM_PATH_WITH_SERIAL })
+      try {
+        await ws.client.nextJson('hello')
+        await ws.client.waitFor((frame) => frame.type === 'lines', 'lines before reset')
+        const connects = () =>
+          fake.invocations.filter(([command, sub]) => command === 'adb' && sub === 'connect').length
+        const before = connects()
+        const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+          method: 'POST',
+          body: { serial: SERIAL },
+        })
+        assert.equal(response.status, 200)
+        const body = JSON.parse(response.body)
+        assert.equal(body.ok, true)
+        assert.deepEqual(body.reset, [SERIAL])
+        assert.equal(body.connected.length, 1)
+        assert.equal(body.connected[0].serial, SERIAL)
+        assert.equal(body.connected[0].ok, true)
+        assert.equal(body.connected[0].skipped, true, 'adb 在线时应跳过 adb connect')
+        assert.equal(connects(), before, 'adb 在线时 reset 不应再 spawn adb connect')
+        // 只刷新 logcat：旧核被杀、新核不带 --since 重启，并广播 cleared
+        const cleared = await ws.client.waitFor((frame) => frame.type === 'cleared', 'cleared after reset')
+        assert.equal(cleared.streamId, 's1')
+        assert.equal(fake.streamKilled, true, '刷新应先杀掉旧核')
+        await new Promise((resolve) => setTimeout(resolve, 150))
+        const streams = fake.invocations.filter(([command, sub]) => command === CORE_PATH && sub === 'stream')
+        assert.ok(streams.length >= 2, `核应重启（stream spawn=${streams.length}）`)
+        assert.equal(
+          streams[streams.length - 1].includes('--since'),
+          false,
+          `刷新后不带 --since（从头重读）：${JSON.stringify(streams[streams.length - 1])}`,
+        )
+        assert.ok(
+          fake.invocations.some(([command, sub]) => command === CORE_PATH && sub === 'devices'),
+          '应先读一次 adb 设备状态（devices 子命令）再决定是否 adb connect',
+        )
+      } finally {
+        ws.client.close()
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    })
+  })
+
+  await checkAsync('POST /remote/logcat/reset：adb 状态读不到（devices 失败）→ 保守地照旧 adb connect', async () => {
+    const brokenDevices = createFakeCore({ devicesMode: 'failed' })
+    await withScenario({ fakeCore: brokenDevices }, async ({ port: scenarioPort, fake }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+        method: 'POST',
+        body: { serial: SERIAL },
+      })
+      assert.equal(response.status, 200)
+      const body = JSON.parse(response.body)
+      assert.equal(body.connected.length, 1)
+      assert.notEqual(body.connected[0].skipped, true)
+      assert.ok(
+        fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'connect'),
+        '设备状态读取失败时仍应尝试 adb connect',
+      )
+    })
+  })
+
   await checkAsync('POST /remote/logcat/reset 无活动流 → {ok:true, reset:[]}', async () => {
     await withScenario({}, async ({ port: scenarioPort }) => {
       const response = await httpRequest(scenarioPort, '/remote/logcat/reset', { method: 'POST' })
@@ -1114,8 +1179,9 @@ try {
     })
   })
 
-  await checkAsync('没有活动 hub 时 reset 带 host:port 也会 adb connect（设备掉线自愈）', async () => {
-    await withScenario({}, async ({ port: scenarioPort, fake }) => {
+  await checkAsync('没有活动 hub 时设备掉线，reset 带 host:port 也会 adb connect（设备掉线自愈）', async () => {
+    const offlineCore = createFakeCore({ devices: [{ serial: SERIAL, state: 'offline' }] })
+    await withScenario({ fakeCore: offlineCore }, async ({ port: scenarioPort, fake }) => {
       const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
         method: 'POST',
         body: { serial: SERIAL },
@@ -1125,9 +1191,29 @@ try {
       assert.deepEqual(body.reset, [], '没有 hub 时不应该有 reset 目标')
       assert.equal(body.connected.length, 1, '没有 hub 也要尝试 adb connect')
       assert.equal(body.connected[0].serial, SERIAL)
+      assert.notEqual(body.connected[0].skipped, true)
       assert.ok(
         fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'connect'),
         '应 spawn adb connect',
+      )
+    })
+  })
+
+  await checkAsync('没有活动 hub 但设备在线 → reset 跳过 adb connect，只回 skipped 条目', async () => {
+    await withScenario({}, async ({ port: scenarioPort, fake }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+        method: 'POST',
+        body: { serial: SERIAL },
+      })
+      assert.equal(response.status, 200)
+      const body = JSON.parse(response.body)
+      assert.deepEqual(body.reset, [])
+      assert.equal(body.connected.length, 1)
+      assert.equal(body.connected[0].skipped, true)
+      assert.equal(
+        fake.invocations.filter(([command, sub]) => command === 'adb' && sub === 'connect').length,
+        0,
+        'adb 在线时不应 spawn adb connect',
       )
     })
   })

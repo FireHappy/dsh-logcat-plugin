@@ -87,7 +87,7 @@ adb 不可用：`{"type":"error","code":"adb_missing","message":"adb not found i
 | POST | `/remote/logcat/start` | `{serial, level?}` | **M1 预留**：由 WS `?serial=` 升级自动起流，此路由未注册（V2 补） |
 | POST | `/remote/logcat/stop` | `{streamId \| serial}` | **M1 预留**：随 WS 最后一个订阅者断开自动停（V2 补显式停止） |
 | POST | `/remote/logcat/clear` | `{streamId?}` | `{ok:true}`（清尾缓冲并广播 `{"type":"cleared"}`，不动设备） |
-| POST | `/remote/logcat/reset` | `{serial?}` | `{ok:true, connected:[{serial,ok,message}], reset:[serial…]}`（网络设备先 `adb connect`；清空宿主尾缓冲并广播 `cleared`，重启核且**不带** `--since`：从设备缓冲从头重读；对齐 AS 的 Restart logcat；缺省对全部活动流重置） |
+| POST | `/remote/logcat/reset` | `{serial?}` | `{ok:true, connected:[{serial,ok,skipped?,message}], reset:[serial…]}`（网络设备先查一次 adb 状态：`state='device'` 则跳过 `adb connect` 并在条目标 `skipped:true`，掉线才 `adb connect`；读不到状态时照旧 `adb connect`。清空宿主尾缓冲并广播 `cleared`，重启核且**不带** `--since`：从设备缓冲从头重读；对齐 AS 的 Restart logcat；缺省对全部活动流重置） |
 | GET | `/remote/logcat/health` | — | `{ok:true, version, streams:[{streamId,serial,state,seq}]}` |
 | GET | `/remote/logcat/file?path=<绝对路径>` | — | `{ok:true, name, text}`（按绝对路径读回本地日志文件：阅读模式只读页签刷新后重读源文件用；上限 64 MiB） |
 
