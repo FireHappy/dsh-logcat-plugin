@@ -9,7 +9,7 @@
 - **实时日志流**：`adb logcat -v threadtime` 流式解析，WebSocket 推送；断线自动重连，网络设备（`host:port`）掉线自动 `adb connect` 自愈。
 - **设备接入**：下拉自动列出 `adb devices -l` 的设备；末行「＋ 通过 IP 连接…」打开弹窗输入 `ip` 或 `ip:port`（省略端口默认 5555），由宿主执行 `adb connect`，成功后自动切到该设备、失败在弹窗内显示 adb 原文。
 - **选中复制**：日志行与表头文字都可用鼠标选中，`Ctrl/Cmd+C` 复制（虚拟列表内跨行可连续选中）。被列宽缩略的 Tag/Process 格子选中复制时自动还原为**原文**（整格被选中时）。
-- **悬停提示**：hover Tag/Process/时间/PID-TID 格子约 0.12s 弹出自定义浮层（Tag/Process 显示被截断的完整原文；时间显示完整时间戳；PID-TID 显示 `PID x · TID y` 便于确认两个字段；不用浏览器原生 title 的 0.5s 延迟；溢出面板底部自动上翻）。
+- **悬停提示（仅显示不全时）**：hover 被截断/裁切的 Tag/Process/时间/PID-TID 格子约 0.12s 弹出自定义浮层（Tag/Process 显示完整原文，时间显示完整时间戳，PID-TID 显示完整 `25689-25740`；显示完整的格子不弹提示；不用浏览器原生 title 的 0.5s 延迟；溢出面板底部自动上翻）。
 - **多标签**：同一会话多个标签各自独立设备/级别/过滤/暂停/跟随；双击或右键重命名。
 - **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `process:`（旧别名 `package:`/`app:`）`message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。
 - **显示列**：Time / PID-TID / Tag / Process / Level / Message 可勾选，表头可开关；列头英文、配置随会话持久化。
