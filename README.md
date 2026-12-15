@@ -14,7 +14,7 @@
 - **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `process:`（旧别名 `package:`/`app:`）`message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。
 - **显示列**：Time / PID-TID / Tag / Process / Level / Message 可勾选，表头可开关；列头英文、配置随会话持久化。
 - **暂停 / 跟随 / 清空 / 重置**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；重置对齐 AS 的 Restart logcat（清空并从设备缓冲从头重读）。
-- **导入 / 导出**：工具栏上的两个图标。导出把当前过滤视图写成 `logcat-YYYYMMDD-HHmmss.log`（threadtime 文本 + `#` 头部）；导入 `.log` / `.txt` 会新开一个只读「阅读模式」标签（页签标题 = 文件名），不连接设备，仍可过滤、复制。
+- **导入 / 导出**：工具栏上的两个图标。导出把当前过滤视图写成 `logcat-YYYYMMDD-HHmmss.log`（threadtime 文本 + `#` 头部）；导入 `.log` / `.txt` 会新开一个只读「阅读模式」标签（页签标题 = 文件名），不连接设备，仍可过滤、复制。可解析本插件导出、Android Studio 导出（`YYYY-MM-DD HH:MM:SS.mmm  PID-TID  L  TAG  PROCESS  MSG`，带 Process 列）和 `logcat -v threadtime` 文本。
 - **虚拟列表**：只渲染可视区；raw/view 缓存各按 1 MiB 字节预算淘汰最旧（另设 10000 行安全上限），横向滚动时列头同步。
 - **快捷键**（面板内，焦点在面板时生效）：
 

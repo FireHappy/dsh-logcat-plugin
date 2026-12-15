@@ -68,3 +68,32 @@ test('filterRestoredTabs：阅读模式标签不随配置恢复（含旧版无 k
   )
   assert.deepEqual(client.filterRestoredTabs(undefined), [])
 })
+
+test('parseImportedLog：Android Studio 导出格式（带年份 + PID-TID + Process 列）', () => {
+  const text = [
+    '2026-12-15 11:54:51.488  1408-3504  I  ANDR-PWR-OPT  vendor.qti.hardware.perf@2.2-service  perf_lockRelease() 301: Releasing handle:230757',
+    '2026-12-15 11:54:51.507  22024-22026  D  PipelineWatcher  app_process  onInputBufferReleased: frameIndex not found (55609); ignored',
+    '2026-12-15 11:54:51.505  25698-26003  W  RK-Openxr-API  com.rokid.Naboo  RK-Openxr-unity-loader xrglassGetElectrochromism: 0',
+  ].join('\n')
+  const parsed = client.parseImportedLog(text)
+  assert.deepEqual(parsed[0], {
+    t: '12-15 11:54:51.488',
+    pid: 1408,
+    tid: 3504,
+    level: 'I',
+    tag: 'ANDR-PWR-OPT',
+    app: 'vendor.qti.hardware.perf@2.2-service',
+    msg: 'perf_lockRelease() 301: Releasing handle:230757',
+  })
+  assert.deepEqual(parsed[1], {
+    t: '12-15 11:54:51.507',
+    pid: 22024,
+    tid: 22026,
+    level: 'D',
+    tag: 'PipelineWatcher',
+    app: 'app_process',
+    msg: 'onInputBufferReleased: frameIndex not found (55609); ignored',
+  })
+  assert.equal(parsed[2].app, 'com.rokid.Naboo')
+  assert.equal(parsed[2].msg, 'RK-Openxr-unity-loader xrglassGetElectrochromism: 0')
+})
