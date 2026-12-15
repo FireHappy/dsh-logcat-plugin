@@ -97,3 +97,25 @@ test('parseImportedLog：Android Studio 导出格式（带年份 + PID-TID + Pro
   assert.equal(parsed[2].app, 'com.rokid.Naboo')
   assert.equal(parsed[2].msg, 'RK-Openxr-unity-loader xrglassGetElectrochromism: 0')
 })
+
+test('trimImportedLines：只读模式走同一 raw 缓存口径（1 MiB 字节预算，丢最旧、留最新）', () => {
+  const lines = []
+  for (let i = 0; i < 2000; i += 1) {
+    lines.push({ t: '12-15 03:49:19.018', pid: 541, tid: 1234, level: 'I', tag: 'ActivityManager', app: 'system_server', msg: 'x'.repeat(300) + ' #' + i })
+  }
+  const kept = client.trimImportedLines(lines)
+  assert.ok(kept.length > 0 && kept.length < lines.length, '应丢弃最旧的行')
+  assert.equal(kept[kept.length - 1], lines[lines.length - 1], '保留最新的行')
+  assert.deepEqual(kept, lines.slice(lines.length - kept.length))
+  const total = kept.reduce((sum, line) => sum + client.estimateLineBytes(line), 0)
+  assert.ok(total <= client.VIEW_BUDGET_BYTES, '保留字节不超过 1 MiB')
+})
+
+test('trimImportedLines：10000 行安全上限，少量行原样返回', () => {
+  const many = Array.from({ length: 10050 }, (_, i) => ({ t: '12-15 03:49:19.018', pid: 1, tid: 2, level: 'I', tag: 'T', msg: 'm' + i }))
+  const kept = client.trimImportedLines(many)
+  assert.equal(kept.length, 10000)
+  assert.equal(kept[0].msg, 'm50')
+  const small = [{ t: '12-15 03:49:19.018', pid: 1, tid: 2, level: 'I', tag: 'T', msg: 'a' }]
+  assert.deepEqual(client.trimImportedLines(small), small)
+})
