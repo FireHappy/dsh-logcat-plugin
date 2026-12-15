@@ -645,9 +645,9 @@ try {
   })
 
   // 2) 加载插件（同步注册路由）；主场景 mock 无 connection，走 Host 回退
-  await checkAsync('apply(ctx) 无异常且注册 5 条 HTTP route + 1 条 upgrade', () => {
+  await checkAsync('apply(ctx) 无异常且注册 6 条 HTTP route + 1 条 upgrade', () => {
     apply(ctx, { spawn: mainFake.spawn, corePath: CORE_PATH })
-    assert.equal(routes.size, 5, `routes=${[...routes.keys()].join(',')}`)
+    assert.equal(routes.size, 6, `routes=${[...routes.keys()].join(',')}`)
     assert.equal(upgrades.size, 1, `upgrades=${[...upgrades.keys()].join(',')}`)
   })
 
@@ -1173,6 +1173,7 @@ try {
     assert.ok(first.routes.has('/remote/logcat/devices'), '首轮应注册 devices 路由')
     assert.ok(first.routes.has('/remote/logcat/clear'), '首轮应注册 clear 路由')
     assert.ok(first.routes.has('/remote/logcat/reset'), '首轮应注册 reset 路由')
+    assert.ok(first.routes.has('/remote/logcat/file'), '首轮应注册 file 路由')
     assert.ok(first.upgrades.has('/remote/logcat/stream'), '首轮应注册 stream 升级路由')
     for (const entry of [...first.effects].reverse()) entry.dispose()
     assert.equal(first.routes.size, 0, 'dispose 后 HTTP 路由应注销')
@@ -1184,6 +1185,7 @@ try {
     assert.ok(second.routes.has('/remote/logcat/devices'), '重新 apply 后应注册 devices 路由')
     assert.ok(second.routes.has('/remote/logcat/clear'), '重新 apply 后应注册 clear 路由')
     assert.ok(second.routes.has('/remote/logcat/reset'), '重新 apply 后应注册 reset 路由')
+    assert.ok(second.routes.has('/remote/logcat/file'), '重新 apply 后应注册 file 路由')
     assert.ok(second.upgrades.has('/remote/logcat/stream'), '重新 apply 后应注册 stream 升级路由')
     for (const entry of [...second.effects].reverse()) entry.dispose()
   })

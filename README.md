@@ -13,8 +13,8 @@
 - **多标签**：同一会话多个标签各自独立设备/级别/过滤/暂停/跟随；双击或右键重命名。
 - **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `process:`（旧别名 `package:`/`app:`）`message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。
 - **显示列**：Time / PID-TID / Tag / Process / Level / Message 可勾选，表头可开关；列头英文、配置随会话持久化。
-- **暂停 / 跟随 / 清空 / 重置**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；重置按钮是「⏮ 双左三角 + 重置文字」（不会和行 1 的「刷新设备列表」循环箭头混淆），对齐 AS 的 Restart logcat（清空并从设备缓冲从头重读）。
-- **导入 / 导出**：工具栏上的两个图标。导出把当前过滤视图写成 `logcat-YYYYMMDD-HHmmss.log`（threadtime 文本 + `#` 头部）；导入 `.log` / `.txt` 会新开一个只读「阅读模式」标签（页签标题 = 文件名），不连接设备，仍可过滤、复制；导入的行同样进 raw 缓存（1 MiB 字节预算 + 10000 行上限，超出丢最早，导入提示会写明丢弃行数）。可解析本插件导出、Android Studio 导出（`YYYY-MM-DD HH:MM:SS.mmm  PID-TID  L  TAG  PROCESS  MSG`，带 Process 列）和 `logcat -v threadtime` 文本。
+- **暂停 / 跟随 / 清空 / 重置**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；重置按钮是「环形弧 + 播放三角」的图标（对齐 AS / JetBrains 的 Restart 动作，仅图标、tooltip 注明 `⌃⌘R`，不会和行 1 的「刷新设备列表」↻ 混淆），对齐 AS 的 Restart logcat（清空并从设备缓冲从头重读）。
+- **导入 / 导出**：工具栏上的两个图标。导出把当前过滤视图写成 `logcat-YYYYMMDD-HHmmss.log`（threadtime 文本 + `#` 头部）；导入 `.log` / `.txt` 会新开一个只读「阅读模式」标签（页签标题 = 文件名），不连接设备，仍可过滤、复制；导入的行同样进 raw 缓存（1 MiB 字节预算 + 10000 行上限，超出丢最早，导入提示会写明丢弃行数）。可解析本插件导出、Android Studio 导出（`YYYY-MM-DD HH:MM:SS.mmm  PID-TID  L  TAG  PROCESS  MSG`，带 Process 列）和 `logcat -v threadtime` 文本。只读标签的源文件路径随面板配置保存：刷新/重开面板时按路径重读源文件（不还原上次内容）；源文件不存在就不恢复这个只读标签（`GET /remote/logcat/file?path=<绝对路径>`，上限 64 MiB）。
 - **虚拟列表**：只渲染可视区；raw/view 缓存各按 1 MiB 字节预算淘汰最旧（另设 10000 行安全上限；阅读模式导入同样适用），横向滚动时列头同步。
 - **快捷键**（面板内，焦点在面板时生效）：
 
@@ -61,7 +61,7 @@
 ## 架构
 
 - `crates/logcat-core/` — Rust 日志核：`devices`（`adb devices -l`）、`stream`（`adb logcat -v threadtime` 流式解析、续行合并、级别/pid 预过滤、`--since` 断点续读）、`clear`；逐行输出 NDJSON。
-- `lib/index.js` — 宿主：spawn 日志核、注册 `/remote/logcat/{health,devices,clear,reset}` 路由与 WS 转发、`requestRejection` 鉴权门、按 serial 复用流 hub、看门狗与静默重启。
+- `lib/index.js` — 宿主：spawn 日志核、注册 `/remote/logcat/{health,devices,connect,clear,reset,file}` 路由与 WS 转发、`requestRejection` 鉴权门、按 serial 复用流 hub、看门狗与静默重启。
 - `lib/client.js` — 面板：纯 `h()` 手写 React（无 JSX、无构建），设备/级别/过滤/列/虚拟列表/快捷键。
 - `src/features/logcat/` — 从 OpenIDEA（Apache-2.0）移植的纯逻辑与协议常量。
 - `docs/sidecar-contract.md` — 宿主 ↔ 核 ↔ 面板的契约（HTTP 路由、WS 帧、错误码）。

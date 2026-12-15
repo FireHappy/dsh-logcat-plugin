@@ -89,8 +89,9 @@ adb 不可用：`{"type":"error","code":"adb_missing","message":"adb not found i
 | POST | `/remote/logcat/clear` | `{streamId?}` | `{ok:true}`（清尾缓冲并广播 `{"type":"cleared"}`，不动设备） |
 | POST | `/remote/logcat/reset` | `{serial?}` | `{ok:true, connected:[{serial,ok,message}], reset:[serial…]}`（网络设备先 `adb connect`；清空宿主尾缓冲并广播 `cleared`，重启核且**不带** `--since`：从设备缓冲从头重读；对齐 AS 的 Restart logcat；缺省对全部活动流重置） |
 | GET | `/remote/logcat/health` | — | `{ok:true, version, streams:[{streamId,serial,state,seq}]}` |
+| GET | `/remote/logcat/file?path=<绝对路径>` | — | `{ok:true, name, text}`（按绝对路径读回本地日志文件：阅读模式只读页签刷新后重读源文件用；上限 64 MiB） |
 
-错误统一 `{ok:false, code, message}`，HTTP 状态码：`400 bad_request` / `404 stream_not_found`（clear 未知 streamId）/ `409 stream_exists` / `503 core_missing|core_failed`（devices 失败）。
+错误统一 `{ok:false, code, message}`，HTTP 状态码：`400 bad_request` / `400 bad_path`（file 的 path 非绝对路径）/ `404 stream_not_found`（clear 未知 streamId）/ `404 file_not_found`（file 路径不存在或不是文件）/ `409 stream_exists` / `413 file_too_large`（file 超过 64 MiB）/ `503 core_missing|core_failed`（devices 失败）。
 
 ## 5. 面板 WebSocket
 

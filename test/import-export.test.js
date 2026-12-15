@@ -55,18 +55,74 @@ test('withAutoSerial：阅读模式标签不自动补设备，live 标签照常�
   )
 })
 
-test('filterRestoredTabs：阅读模式标签不随配置恢复（含旧版无 kind 的导入标签）', () => {
+test('filterRestoredTabs：带 sourcePath 的阅读标签可恢复，无路径的阅读/旧导入标签丢弃', () => {
   const saved = [
     { id: 1, title: 'Logcat 1', serial: 'A:5555' },
     { id: 2, title: 'logcat-20261215-152610.log' },
     { id: 3, title: 'Logcat 3', kind: 'reading' },
     { id: 4, title: 'Logcat 4', kind: 'live' },
+    { id: 5, title: 'a.log', kind: 'reading', sourcePath: '/tmp/a.log' },
   ]
   assert.deepEqual(
     client.filterRestoredTabs(saved).map((tab) => tab.id),
-    [1, 4],
+    [1, 4, 5],
   )
   assert.deepEqual(client.filterRestoredTabs(undefined), [])
+})
+
+test('loadSavedPanelState：阅读模式标签按 sourcePath 恢复为只读（不挂设备），过滤配置保留', () => {
+  const storage = new Map()
+  const hadLocalStorage = Object.prototype.hasOwnProperty.call(globalThis.window, 'localStorage')
+  const previous = globalThis.window.localStorage
+  globalThis.window.localStorage = {
+    getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+    setItem: (key, value) => storage.set(key, String(value)),
+    key: () => null,
+    length: 0,
+  }
+  try {
+    storage.set(
+      'slot-1',
+      JSON.stringify({
+        activeId: 3,
+        tabs: [
+          { id: 1, title: 'Logcat 1', serial: 'A:5555', serialTouched: true, levels: ['I'], filterText: '', paused: false, follow: true },
+          { id: 2, title: 'logcat-20261215-152610.log' },
+          { id: 3, title: 'a.log', kind: 'reading', sourcePath: '/tmp/a.log', serial: '', serialTouched: false, levels: ['W'], filterText: 'tag:foo', paused: true, follow: false },
+          { id: 4, title: 'b.log', kind: 'reading' },
+        ],
+      }),
+    )
+    const makeTab = (id, serial, serialTouched) => ({
+      id,
+      serial,
+      serialTouched,
+      title: 'Logcat ' + id,
+      levels: new Set(['V', 'D', 'I', 'W', 'E']),
+      filterText: '',
+      paused: false,
+      follow: true,
+      kind: 'live',
+      conn: 'idle',
+    })
+    const state = client.loadSavedPanelState(['slot-1'], makeTab, ['V', 'D', 'I', 'W', 'E'], { time: true })
+    assert.deepEqual(state.tabs.map((tab) => tab.id), [1, 3])
+    assert.equal(state.activeId, 3)
+    const reading = state.tabs[1]
+    assert.equal(reading.kind, 'reading')
+    assert.equal(reading.conn, 'reading')
+    assert.equal(reading.sourcePath, '/tmp/a.log')
+    assert.equal(reading.serial, '')
+    assert.equal(reading.serialTouched, false)
+    assert.deepEqual([...reading.levels], ['W'])
+    assert.equal(reading.filterText, 'tag:foo')
+    assert.equal(reading.paused, true)
+    assert.equal(reading.follow, false)
+    assert.equal(state.tabs[0].serial, 'A:5555')
+  } finally {
+    if (hadLocalStorage) globalThis.window.localStorage = previous
+    else delete globalThis.window.localStorage
+  }
 })
 
 test('parseImportedLog：Android Studio 导出格式（带年份 + PID-TID + Process 列）', () => {
