@@ -42,3 +42,29 @@ test('parseImportedLog：带年份前缀的时间取 MM-DD HH:MM:SS.mmm，空文
   assert.deepEqual(client.parseImportedLog(''), [])
   assert.deepEqual(client.parseImportedLog(undefined), [])
 })
+
+test('withAutoSerial：阅读模式标签不自动补设备，live 标签照常补', () => {
+  const tabs = [
+    { id: 1, kind: 'live', serial: '', serialTouched: false },
+    { id: 2, kind: 'reading', serial: '', serialTouched: false },
+    { id: 3, kind: 'live', serial: 'X:5555', serialTouched: true },
+  ]
+  assert.deepEqual(
+    client.withAutoSerial(tabs, 'Y:5555').map((tab) => tab.serial),
+    ['Y:5555', '', 'X:5555'],
+  )
+})
+
+test('filterRestoredTabs：阅读模式标签不随配置恢复（含旧版无 kind 的导入标签）', () => {
+  const saved = [
+    { id: 1, title: 'Logcat 1', serial: 'A:5555' },
+    { id: 2, title: 'logcat-20261215-152610.log' },
+    { id: 3, title: 'Logcat 3', kind: 'reading' },
+    { id: 4, title: 'Logcat 4', kind: 'live' },
+  ]
+  assert.deepEqual(
+    client.filterRestoredTabs(saved).map((tab) => tab.id),
+    [1, 4],
+  )
+  assert.deepEqual(client.filterRestoredTabs(undefined), [])
+})
