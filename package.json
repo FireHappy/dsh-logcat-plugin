@@ -1,6 +1,6 @@
 {
   "name": "dsh-logcat-plugin",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "DSH 插件：Android Logcat 面板（Rust 日志核 + WebView 面板）",
   "license": "MIT",
   "type": "module",
@@ -16,14 +16,42 @@
     "lib",
     "icon.svg",
     "src",
-    "crates",
+    "crates/logcat-core/src",
+    "crates/logcat-core/Cargo.toml",
+    "crates/logcat-core/Cargo.lock",
+    "crates/logcat-core/target/release/logcat-core",
     "cordis.patch.yml",
     "README.md",
+    "CHANGELOG.md",
     "NOTICE"
   ],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "logcat",
+    "android",
+    "adb"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FireHappy/dsh-logcat-plugin.git"
+  },
+  "homepage": "https://github.com/FireHappy/dsh-logcat-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/FireHappy/dsh-logcat-plugin/issues"
+  },
+  "author": "FireHappy",
   "scripts": {
     "build:core": "cargo build --release --manifest-path crates/logcat-core/Cargo.toml",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "prepublishOnly": "npm test"
   },
   "dsh": {
     "bundle": {

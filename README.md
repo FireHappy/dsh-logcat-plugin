@@ -68,11 +68,19 @@
 - **系统：仅 macOS。** 目前只在 macOS 上开发与验证，Rust 日志核按 macOS 构建，未适配 Windows / Linux。
 - **DSH：DeepSeek Harness Desktop 0.3.0-rc.2。** 在这个版本上开发与验证（用到它的右侧栏 slot、`connection.browserAuth` 与宿主文件路径桥）；其他版本未验证。
 - **`adb`**：需要在 `PATH` 里（Android platform-tools，`adb devices` 可用）；插件不内置 adb。
-- **Rust 工具链（`cargo`）**：仓库不提交 `target/` 预编译二进制，从源码安装或修改 `crates/logcat-core` 后必须本机编译（`npm run build:core`）。
+- **Rust 工具链（`cargo`）**：npm 包自带 macOS arm64 的预编译日志核（`crates/logcat-core/target/release/logcat-core`），装 npm 包不需要 Rust；只有从源码安装、或改了 `crates/logcat-core` 才需要本机 `cargo` 编译（`npm run build:core`）。
 
 ## 安装
 
-插件以 `link:` 方式装在 DSH profile 里（`~/.dsh/profiles/desktop/package.json`）：
+从 npm 安装（推荐）：
+
+```
+dsh plugin --profile <profile> add dsh-logcat-plugin
+```
+
+- 包内自带 macOS arm64 预编译日志核；`package.json` 已限定 `os: darwin`、`cpu: arm64`，其他平台安装会报平台不匹配。
+
+开发时可以用 `link:` 方式装在 DSH profile 里（`~/.dsh/profiles/desktop/package.json`）：
 
 ```
 "dsh-logcat-plugin": "link:/path/to/dsh-logcat-plugin"

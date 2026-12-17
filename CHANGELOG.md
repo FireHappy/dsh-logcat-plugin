@@ -2,6 +2,18 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [0.9.3] - 2026-12-17
+
+### Added
+
+- **npm 发布**：`dsh plugin --profile <profile> add dsh-logcat-plugin` 即可安装；包内自带 macOS arm64 预编译日志核（`crates/logcat-core/target/release/logcat-core`），不需要本机 Rust 工具链。
+- `package.json` 补 `repository` / `homepage` / `bugs` / `keywords` / `author`，并限定 `os: darwin`、`cpu: arm64`。
+
+### Changed
+
+- `files` 白名单收敛：只带运行所需文件、Cargo 源码与 release 日志核二进制，不再把 `crates/logcat-core/target` 里的构建中间产物（fingerprint / build）打进 npm 包。
+- README「安装」优先给 npm 安装方式；环境说明区分「npm 安装自带预编译核」与「源码安装需 `cargo`」。
+
 ## [0.9.2] - 2026-12-15
 
 ### Changed
