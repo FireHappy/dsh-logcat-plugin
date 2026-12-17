@@ -154,11 +154,15 @@ function createFakeCore(options = {}) {
     devicesMode = 'ok',
     streamLines = 200,
     lineIntervalMs = 2,
+    adbServerHung = false,
+    adbListenerPid = 4242,
   } = options
 
   let streamKilled = false
   let streamChild = null
   const invocations = []
+  // DEV-014：adb server 卡死自愈场景。`adb devices` 挂起直到 start-server 后恢复。
+  let adbServerRecovered = !adbServerHung
 
   const spawn = (command, args = []) => {
     invocations.push([command, ...args])
@@ -173,7 +177,45 @@ function createFakeCore(options = {}) {
 
     const sub = args[0]
     if (command !== CORE_PATH) {
-      // `adb version`：只用于补齐 adb.path / adb.version。
+      // ---- DEV-014：adb server 卡死自愈的假 adb ----
+      if (command === 'adb' && sub === 'devices') {
+        if (adbServerHung && !adbServerRecovered) return child // 永不回包：等探针超时
+        setImmediate(() => {
+          const list = (Array.isArray(devices) ? devices : [])
+            .map((device) => `${device.serial}\t${device.state}`)
+            .join('\n')
+          child.stdout.end(`List of devices attached\n${list}\n`)
+          child.emit('close', 0, null)
+        })
+        return child
+      }
+      if (command === '/usr/sbin/lsof') {
+        setImmediate(() => {
+          if (!adbServerHung || adbServerRecovered) {
+            child.emit('close', 1, null)
+            return
+          }
+          child.stdout.end(`${adbListenerPid}\n`)
+          child.emit('close', 0, null)
+        })
+        return child
+      }
+      if (command === 'ps') {
+        setImmediate(() => {
+          child.stdout.end('/fake/platform-tools/adb\n')
+          child.emit('close', 0, null)
+        })
+        return child
+      }
+      if (command === 'adb' && sub === 'start-server') {
+        setImmediate(() => {
+          adbServerRecovered = true
+          child.stdout.end('* daemon started successfully\n')
+          child.emit('close', 0, null)
+        })
+        return child
+      }
+      // `adb version` 等其余命令：只用于补齐 adb.path / adb.version。
       setImmediate(() => {
         child.stdout.end(
           'Android Debug Bridge version 1.0.41\n' +
@@ -293,10 +335,14 @@ async function closeServer(server) {
 
 /** 建一套 mock + apply + 真实服务，返回 { mock 字段, server, port, close }。 */
 async function openScenario(options = {}) {
-  const { connection, fakeCore = createFakeCore() } = options
+  const { connection, fakeCore = createFakeCore(), adbServer } = options
   const mock = createMockCtx(connection === undefined ? {} : { connection })
   const fake = fakeCore
-  apply(mock.ctx, { spawn: fake.spawn, corePath: CORE_PATH })
+  apply(mock.ctx, {
+    spawn: fake.spawn,
+    corePath: CORE_PATH,
+    ...(adbServer === undefined ? {} : { adbServer }),
+  })
   const server = wireServer(mock)
   const port = await listenServer(server)
   return {
@@ -1150,6 +1196,72 @@ try {
         ws.client.close()
       }
       await new Promise((resolve) => setTimeout(resolve, 60))
+    })
+  })
+
+  await checkAsync('POST /remote/logcat/reset：adb server 卡死 → 探针超时 → SIGKILL 监听 → start-server → 复验 → 恢复刷新（adbRestarted:true）', async () => {
+    const hungCore = createFakeCore({ adbServerHung: true })
+    const kills = []
+    await withScenario(
+      {
+        fakeCore: hungCore,
+        adbServer: {
+          probeTimeoutMs: 80,
+          startServerTimeoutMs: 500,
+          killImpl: (pid, signal) => {
+            kills.push([pid, signal])
+          },
+          sleepImpl: async () => {},
+        },
+      },
+      async ({ port: scenarioPort, fake }) => {
+        const ws = await wsHandshake(scenarioPort, { path: STREAM_PATH_WITH_SERIAL })
+        try {
+          await ws.client.nextJson('hello')
+          await ws.client.waitFor((frame) => frame.type === 'lines', 'lines before reset')
+          const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+            method: 'POST',
+            body: { serial: SERIAL },
+          })
+          assert.equal(response.status, 200)
+          const body = JSON.parse(response.body)
+          assert.equal(body.ok, true)
+          assert.equal(body.adbRestarted, true, '发生自动重启时响应应带 adbRestarted:true')
+          assert.deepEqual(kills, [[4242, 'SIGKILL']], '应 SIGKILL 5037 的 adb 监听进程')
+          assert.ok(
+            fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'start-server'),
+            '应执行 adb start-server',
+          )
+          assert.deepEqual(body.reset, [SERIAL], '设备已在线（复验通过）→ reset 照常执行')
+          const cleared = await ws.client.waitFor((frame) => frame.type === 'cleared', 'cleared after reset')
+          assert.equal(cleared.streamId, 's1')
+        } finally {
+          ws.client.close()
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60))
+      },
+    )
+  })
+
+  await checkAsync('POST /remote/logcat/reset：adb 健康 → 不探测性杀进程（不调用 lsof / 不 SIGKILL）', async () => {
+    await withScenario({}, async ({ port: scenarioPort, fake }) => {
+      const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+        method: 'POST',
+        body: { serial: SERIAL },
+      })
+      const body = JSON.parse(response.body)
+      assert.equal(body.ok, true)
+      assert.equal('adbRestarted' in body, false, '健康时响应形状不变（无 adbRestarted 字段）')
+      assert.equal(
+        fake.invocations.some(([command]) => command === '/usr/sbin/lsof'),
+        false,
+        '健康时不应调用 lsof',
+      )
+      assert.equal(
+        fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'start-server'),
+        false,
+        '健康时不应重启 adb server',
+      )
     })
   })
 
