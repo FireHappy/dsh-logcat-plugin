@@ -10,4 +10,3 @@
 | DEV-009 | P2 | review | lead | 缩略日志格：hover 显示全文 + 复制还原原文 |
 | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
-| DEV-014 | P1 | review | lead | 刷新自愈：adb server 卡死时自动重启 adb server |

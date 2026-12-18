@@ -9,3 +9,4 @@
 | DEV-003 | P0 | M1：Logcat 面板骨架（侧栏 Tab + 设备/级别/过滤/暂停/清空） | 2026-12-14 |
 | DEV-007 | P1 | 设备下拉「通过 IP 连接」：POST /logcat/connect + 连接弹窗 | - |
 | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
+| DEV-014 | P1 | 刷新自愈：adb server 卡死时自动重启 adb server | 2026-12-18 |

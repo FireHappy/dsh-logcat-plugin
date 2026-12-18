@@ -14,7 +14,6 @@
 | dev | DEV-009 | P2 | review | lead | 缩略日志格：hover 显示全文 + 复制还原原文 |
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
-| dev | DEV-014 | P1 | review | lead | 刷新自愈：adb server 卡死时自动重启 adb server |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -27,7 +26,6 @@
 | dev | DEV-009 | P2 | review | lead | 缩略日志格：hover 显示全文 + 复制还原原文 |
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
-| dev | DEV-014 | P1 | review | lead | 刷新自愈：adb server 卡死时自动重启 adb server |
 
 ## 待处理
 
@@ -39,6 +37,7 @@
 
 | 工作流 | 任务ID | 优先级 | 描述 | 完成日期 |
 |--------|--------|--------|------|----------|
+| dev | DEV-014 | P1 | 刷新自愈：adb server 卡死时自动重启 adb server | 2026-12-18 |
 | dev | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
 | docs | DEV-004 | P1 | 日志缓存系统设计文档（对标 Android Studio Logcat） | 2026-12-14 草案完成（docs/log-cache-design.md），待用户拍板 |
 | dev | DEV-003 | P0 | M1：Logcat 面板骨架（侧栏 Tab + 设备/级别/过滤/暂停/清空） | 2026-12-14 |
@@ -47,5 +46,5 @@
 | dev | DEV-001 | P0 | M0 通道 spike：插件注册 HTTP 路由 + WS 假日志 | 2026-12-12 完成归档（t1 实现 / t2 复核 PASS） |
 | dev | DEV-007 | P1 | 设备下拉「通过 IP 连接」：POST /logcat/connect + 连接弹窗 | 0000-00-00 |
 
-*最后更新：2026-12-17 16:14*
+*最后更新：2026-12-18 16:37*
 <!-- awf:status:end -->
