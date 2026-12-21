@@ -15,6 +15,7 @@
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | dev | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
+| dev | DEV-017 | P2 | verify | lead | 工具按钮 hover 自定义提示（tooltip） |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -28,6 +29,7 @@
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | dev | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
+| dev | DEV-017 | P2 | verify | lead | 工具按钮 hover 自定义提示（tooltip） |
 
 ## 待处理
 
@@ -48,5 +50,5 @@
 | debug | DEBUG-001 | P1 | Logcat 流周期性停止刷新（adb 在线、面板未暂停） | 2026-12-13 |
 | dev | DEV-002 | P0 | M1-A：requestRejection 鉴权门 + 热重载装载验证 | 2026-12-12 完成归档（t3 实现 / t4 复核 PASS / 队长集成修复 + 真实宿主装载与重载实测） |
 
-*最后更新：2026-12-21 15:23*
+*最后更新：2026-12-21 15:43*
 <!-- awf:status:end -->
