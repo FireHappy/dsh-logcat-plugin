@@ -69,12 +69,19 @@
 
 - **系统：仅 macOS。** 目前只在 macOS 上开发与验证，Rust 日志核按 macOS 构建，未适配 Windows / Linux。
 - **DSH：DeepSeek Harness Desktop 0.3.0-rc.2。** 在这个版本上开发与验证（用到它的右侧栏 slot、`connection.browserAuth` 与宿主文件路径桥）；其他版本未验证。
+- **右侧栏依赖 `dsh-better-sidebar`。** Logcat 页签通过 [DSH-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) 的 `betterSidebar.registerTab` 注册；**没装它时侧栏里看不到 Logcat**（DSH 原生的 `sidebar.right.pane.tab` 槽位在无 better-sidebar 时不渲染）。
 - **`adb`**：需要在 `PATH` 里（Android platform-tools，`adb devices` 可用）；插件不内置 adb。
 - **Rust 工具链（`cargo`）**：npm 包自带 macOS arm64 的预编译日志核（`crates/logcat-core/target/release/logcat-core`），装 npm 包不需要 Rust；只有从源码安装、或改了 `crates/logcat-core` 才需要本机 `cargo` 编译（`npm run build:core`）。
 
 ## 安装
 
-从 npm 安装（推荐）：
+**第一步：先装右侧栏插件 [DSH-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar)**（Logcat 页签挂在它的右侧栏上，没装它侧栏看不到 Logcat）：
+
+```
+dsh plugin --profile <profile> add dsh-better-sidebar
+```
+
+**第二步：再装本插件**（npm，推荐）：
 
 ```
 dsh plugin --profile <profile> add dsh-logcat-plugin

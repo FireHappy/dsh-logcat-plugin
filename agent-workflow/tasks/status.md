@@ -40,13 +40,13 @@
 | 工作流 | 任务ID | 优先级 | 描述 | 完成日期 |
 |--------|--------|--------|------|----------|
 | dev | DEV-016 | P1 | 发版 v0.9.4：刷新自愈 + 市场截图声明，同步 npm | 2026-12-21 |
+| docs | DOCS-002 | P2 | README 补充：右侧栏依赖 dsh-better-sidebar | 2026-12-21 |
 | dev | DEV-014 | P1 | 刷新自愈：adb server 卡死时自动重启 adb server | 2026-12-18 |
 | dev | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
 | docs | DEV-004 | P1 | 日志缓存系统设计文档（对标 Android Studio Logcat） | 2026-12-14 草案完成（docs/log-cache-design.md），待用户拍板 |
 | dev | DEV-003 | P0 | M1：Logcat 面板骨架（侧栏 Tab + 设备/级别/过滤/暂停/清空） | 2026-12-14 |
 | debug | DEBUG-001 | P1 | Logcat 流周期性停止刷新（adb 在线、面板未暂停） | 2026-12-13 |
 | dev | DEV-002 | P0 | M1-A：requestRejection 鉴权门 + 热重载装载验证 | 2026-12-12 完成归档（t3 实现 / t4 复核 PASS / 队长集成修复 + 真实宿主装载与重载实测） |
-| dev | DEV-001 | P0 | M0 通道 spike：插件注册 HTTP 路由 + WS 假日志 | 2026-12-12 完成归档（t1 实现 / t2 复核 PASS） |
 
-*最后更新：2026-12-21 14:21*
+*最后更新：2026-12-21 15:23*
 <!-- awf:status:end -->
