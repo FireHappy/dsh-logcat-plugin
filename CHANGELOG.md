@@ -2,6 +2,17 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [0.9.4] - 2026-12-21
+
+### Added
+
+- **刷新自愈**：刷新 / 重置 logcat 时先探测 adb server（3 秒）；adb server 卡死（探针超时或 daemon 级错误）时自动定位监听 5037 的 adb 进程，SIGKILL 后 `adb start-server` 再复验，随后照常走设备列表 → 掉线设备 `adb connect` → 重置日志流；每次刷新最多重启一次，非 adb 进程不杀。提示「adb 无响应，已自动重启 adb server 并刷新 logcat」（DEV-014）。
+- 仓库根 `screenshots.json`：向插件市场声明 6 张 curated 截图（卡片展示前 3 张：面板全貌 / 过滤补全 / 阅读模式，详情页展示全部 6 张）（DEV-015）。
+
+### Fixed
+
+- 设备列表请求 8 秒超时的错误文案不再是 `signal is aborted without reason`，改为「请求超时（8 秒）」。
+
 ## [0.9.3] - 2026-12-17
 
 ### Added
