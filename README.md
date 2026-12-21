@@ -20,6 +20,8 @@
 
 > 以上是 macOS 上 DSH Desktop 0.3.0-rc.2 的真实窗口截图，已裁到 Logcat 面板：实时日志连的是真机（Wi-Fi adb）；阅读模式导入的是 Android Studio 导出的日志（289 行）。
 
+> 截图同时通过仓库根目录 `screenshots.json` 声明给插件市场（curated 截图）：市场列表卡片会展示前 3 张缩略图（面板全貌 / 过滤补全 / 阅读模式），详情页展示全部 6 张。
+
 ## 功能
 
 - **实时日志流**：`adb logcat -v threadtime` 流式解析，WebSocket 推送；断线自动重连，网络设备（`host:port`）掉线自动 `adb connect` 自愈。
