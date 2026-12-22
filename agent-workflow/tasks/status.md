@@ -42,11 +42,11 @@
 | dev | DEV-017 | P2 | 工具按钮 hover 自定义提示（tooltip） | 2026-12-22 |
 | dev | DEV-018 | P2 | 会话头 utilities 增加 Logcat 图标按钮（像工作流插件一样） | 2026-12-22 |
 | dev | DEV-019 | P2 | 日志正文默认字号 11 → 12（旧配置一次性迁移） | 2026-12-22 |
+| dev | DEV-020 | P1 | 发版 v0.9.5：默认字号 12 + 会话头入口 + 工具提示，同步 npm | 2026-12-22 |
 | dev | DEV-016 | P1 | 发版 v0.9.4：刷新自愈 + 市场截图声明，同步 npm | 2026-12-21 |
 | docs | DOCS-002 | P2 | README 补充：右侧栏依赖 dsh-better-sidebar | 2026-12-21 |
 | dev | DEV-014 | P1 | 刷新自愈：adb server 卡死时自动重启 adb server | 2026-12-18 |
 | dev | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
-| docs | DEV-004 | P1 | 日志缓存系统设计文档（对标 Android Studio Logcat） | 2026-12-14 草案完成（docs/log-cache-design.md），待用户拍板 |
 
-*最后更新：2026-12-22 16:20*
+*最后更新：2026-12-22 16:24*
 <!-- awf:status:end -->
