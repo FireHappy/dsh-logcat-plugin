@@ -18,9 +18,11 @@
 
 ![过滤补全：输入 process: 时列出进程名与该进程的日志行数](assets/screenshots/filter-suggest.png)
 
-> 以上是 macOS 上 DSH Desktop 0.3.0-rc.2 的真实窗口截图，已裁到 Logcat 面板：实时日志连的是真机（Wi-Fi adb）；阅读模式导入的是 Android Studio 导出的日志（289 行）。
+![过滤历史与收藏：过滤框聚焦时列出历史，带命中行数、星标收藏与删除](assets/screenshots/filter-history.png)
 
-> 截图同时通过仓库根目录 `screenshots.json` 声明给插件市场（curated 截图）：市场列表卡片会展示前 3 张缩略图（面板全貌 / 过滤补全 / 阅读模式），详情页展示全部 6 张。
+> 以上是 macOS 上 DSH Desktop 0.3.0-rc.4 的真实窗口截图，已裁到 Logcat 面板：实时日志连的是真机（Wi-Fi adb）；阅读模式导入的是 Android Studio 导出的日志（289 行）。
+
+> 截图同时通过仓库根目录 `screenshots.json` 声明给插件市场（curated 截图）：市场列表卡片会展示前 3 张缩略图（面板全貌 / 过滤补全 / 阅读模式），详情页展示全部 7 张。
 
 ## 功能
 
@@ -71,7 +73,7 @@
 ## 环境与版本
 
 - **系统：仅 macOS。** 目前只在 macOS 上开发与验证，Rust 日志核按 macOS 构建，未适配 Windows / Linux。
-- **DSH：DeepSeek Harness Desktop 0.3.0-rc.2。** 在这个版本上开发与验证（用到它的右侧栏 slot、`connection.browserAuth` 与宿主文件路径桥）；其他版本未验证。
+- **DSH：DeepSeek Harness Desktop 0.3.0-rc.4。** 从 0.3.0-rc.2 开始开发，当前在 0.3.0-rc.4 上验证（用到它的右侧栏 slot、`connection.browserAuth` 与宿主文件路径桥）；其他版本未验证。
 - **右侧栏依赖 `dsh-better-sidebar`。** Logcat 页签通过 [DSH-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) 的 `betterSidebar.registerTab` 注册；**没装它时侧栏里看不到 Logcat**（DSH 原生的 `sidebar.right.pane.tab` 槽位在无 better-sidebar 时不渲染）。
 - **`adb`**：需要在 `PATH` 里（Android platform-tools，`adb devices` 可用）；插件不内置 adb。
 - **Rust 工具链（`cargo`）**：npm 包自带 macOS arm64 的预编译日志核（`crates/logcat-core/target/release/logcat-core`），装 npm 包不需要 Rust；只有从源码安装、或改了 `crates/logcat-core` 才需要本机 `cargo` 编译（`npm run build:core`）。
