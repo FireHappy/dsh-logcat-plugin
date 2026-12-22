@@ -11,4 +11,3 @@
 | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
-| DEV-024 | P2 | verify | lead | 修复审计垫片：seq 缺口误报（按行号语义校验）与「上限截断」console 刷屏 |
