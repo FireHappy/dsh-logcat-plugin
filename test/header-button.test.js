@@ -173,7 +173,11 @@ test('会话头按钮的选中态跟随右侧栏 Logcat 页签是否正在显示
   const active = client.LogcatHeaderButton({ sessionId: 'S1' })
   assert.equal(active.props['aria-pressed'], 'true')
   assert.equal(active.props['data-logcat-header-active'], 'true')
-  assert.equal(active.props.style.background, 'rgba(255,255,255,0.30)')
+  assert.equal(active.props.style.background, 'rgba(255,255,255,0.10)')
+  // hover 选中态略亮一档，非选中态 hover 与选中态同观感（淡灰）。
+  const hoverEl = { style: {} }
+  active.props.onMouseEnter({ currentTarget: hoverEl })
+  assert.equal(hoverEl.style.background, 'rgba(255,255,255,0.16)')
   // 分屏两个 Logcat 面板：移除其中一个后仍保持选中。
   client.setLogcatPanelVisible('S1', ownerB, true)
   client.setLogcatPanelVisible('S1', ownerA, false)
@@ -183,6 +187,10 @@ test('会话头按钮的选中态跟随右侧栏 Logcat 页签是否正在显示
   const idle = client.LogcatHeaderButton({ sessionId: 'S1' })
   assert.equal(idle.props['aria-pressed'], 'false')
   assert.equal(idle.props.style.background, 'transparent')
+  // 非选中态 hover 与选中态默认背景同观感（淡灰 0.10）。
+  const idleHoverEl = { style: {} }
+  idle.props.onMouseEnter({ currentTarget: idleHoverEl })
+  assert.equal(idleHoverEl.style.background, 'rgba(255,255,255,0.10)')
 })
 
 test('LogcatTabVisibility：visible prop 驱动登记与卸载清理', () => {
