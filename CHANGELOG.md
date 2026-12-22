@@ -2,6 +2,12 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [Unreleased]
+
+### Added
+
+- **会话头 Logcat 入口按钮**：在 DSH 会话头右侧 utilities 区（`conversation.session.header.utilities`，与 dsh-awf-dashboard 的工作流按钮同一行）注册一个 Logcat 猫图标按钮，点击通过 `betterSidebar.openTab` 打开/聚焦右侧栏的 Logcat 页签（DEV-018）。
+
 ## [0.9.4] - 2026-12-21
 
 ### Added
