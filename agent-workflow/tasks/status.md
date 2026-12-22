@@ -48,5 +48,5 @@
 | dev | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
 | docs | DEV-004 | P1 | 日志缓存系统设计文档（对标 Android Studio Logcat） | 2026-12-14 草案完成（docs/log-cache-design.md），待用户拍板 |
 
-*最后更新：2026-12-22 16:19*
+*最后更新：2026-12-22 16:20*
 <!-- awf:status:end -->
