@@ -138,3 +138,17 @@ test('buildFilterDropdown：收藏/历史在前、命中数、输入过滤与纯
   assert.ok(plain.items.every((item) => item.kind !== 'history'))
   assert.equal(plain.historyCount, 0)
 })
+
+test('moveTab：拖拽调整页签顺序（前移/后移/相邻/无效 id）', () => {
+  const tabs = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]
+  const ids = (list) => list.map((tab) => tab.id)
+  assert.deepEqual(ids(client.moveTab(tabs, 4, 1, false)), [4, 1, 2, 3])
+  assert.deepEqual(ids(client.moveTab(tabs, 1, 4, true)), [2, 3, 4, 1])
+  assert.deepEqual(ids(client.moveTab(tabs, 1, 2, true)), [2, 1, 3, 4])
+  assert.deepEqual(ids(client.moveTab(tabs, 1, 2, false)), [1, 2, 3, 4])
+  assert.deepEqual(ids(client.moveTab(tabs, 2, 4, false)), [1, 3, 2, 4])
+  assert.deepEqual(ids(client.moveTab(tabs, 2, 4, true)), [1, 3, 4, 2])
+  assert.equal(client.moveTab(tabs, 9, 1, false), tabs)
+  assert.equal(client.moveTab(tabs, 1, 1, false), tabs)
+  assert.deepEqual(ids(tabs), [1, 2, 3, 4])
+})
