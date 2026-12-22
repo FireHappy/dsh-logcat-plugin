@@ -11,4 +11,3 @@
 | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
-| DEV-023 | P1 | verify | lead | 发版 v0.9.6：过滤历史 + 页签拖拽，更新 README 与截图（DSH 0.3.0-rc.4），同步 npm |

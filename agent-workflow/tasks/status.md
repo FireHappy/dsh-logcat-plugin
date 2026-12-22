@@ -15,7 +15,6 @@
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | dev | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
-| dev | DEV-023 | P1 | verify | lead | 发版 v0.9.6：过滤历史 + 页签拖拽，更新 README 与截图（DSH 0.3.0-rc.4），同步 npm |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -29,7 +28,6 @@
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | dev | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
-| dev | DEV-023 | P1 | verify | lead | 发版 v0.9.6：过滤历史 + 页签拖拽，更新 README 与截图（DSH 0.3.0-rc.4），同步 npm |
 
 ## 待处理
 
@@ -47,8 +45,8 @@
 | dev | DEV-020 | P1 | 发版 v0.9.5：默认字号 12 + 会话头入口 + 工具提示，同步 npm | 2026-12-22 |
 | dev | DEV-021 | P2 | 过滤框历史 + 收藏（按会话持久化） | 2026-12-22 |
 | dev | DEV-022 | P2 | Logcat 面板页签支持拖拽排序 | 2026-12-22 |
+| dev | DEV-023 | P1 | 发版 v0.9.6：过滤历史 + 页签拖拽，更新 README 与截图（DSH 0.3.0-rc.4），同步 npm | 2026-12-22 |
 | dev | DEV-016 | P1 | 发版 v0.9.4：刷新自愈 + 市场截图声明，同步 npm | 2026-12-21 |
-| docs | DOCS-002 | P2 | README 补充：右侧栏依赖 dsh-better-sidebar | 2026-12-21 |
 
-*最后更新：2026-12-22 20:04*
+*最后更新：2026-12-22 20:06*
 <!-- awf:status:end -->
