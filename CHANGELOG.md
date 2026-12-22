@@ -8,6 +8,10 @@
 
 - **会话头 Logcat 入口按钮**：在 DSH 会话头右侧 utilities 区（`conversation.session.header.utilities`，与 dsh-awf-dashboard 的工作流按钮同一行）注册一个 Logcat 猫图标按钮，点击通过 `betterSidebar.openTab` 打开/聚焦右侧栏的 Logcat 页签（DEV-018）。
 
+### Fixed
+
+- 会话头 Logcat 按钮的尺寸/选中态对齐工作流按钮：按宿主根字号缩放（根字号 16px 时 27×27、图标 16，与工作流按钮相同），Logcat 页签处于激活时显示同款高亮背景（better-sidebar 的页签外壳传 `visible` 布尔值，原生槽回退 `useTabInfo`）；页签条内的猫图标图形放大到与按钮图标同尺寸（DEV-018）。
+
 ## [0.9.4] - 2026-12-21
 
 ### Added
