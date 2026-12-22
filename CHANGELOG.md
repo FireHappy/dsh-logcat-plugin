@@ -2,6 +2,12 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [Unreleased]
+
+### Fixed
+
+- 审计垫片 `createAudit`：`seq` 按「该帧最后一行的累计行号」语义校验（`seq > lastSeq + count` 才算缺口），修复多行帧被误报「seq 缺口 / 丢 N 帧」；「上限截断」只累计计数不再逐帧 `console.info` 刷屏；清空后重置 `lastSeq` 基线（DEV-024）。
+
 ## [0.9.6] - 2026-12-22
 
 ### Added
