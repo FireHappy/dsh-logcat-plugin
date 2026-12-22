@@ -139,16 +139,40 @@ test('buildFilterDropdown：收藏/历史在前、命中数、输入过滤与纯
   assert.equal(plain.historyCount, 0)
 })
 
-test('moveTab：拖拽调整页签顺序（前移/后移/相邻/无效 id）', () => {
+test('tabInsertIndex：按指针 x 与各页签中心点算插入下标（左右同一套规则）', () => {
+  const centers = [43, 117, 192]
+  // 指针在第一个页签左半 → 插到最前
+  assert.equal(client.tabInsertIndex(centers, 10), 0)
+  // 越过第一个页签中心（还在它内部/刚进第二个）→ 插到第二个之前，即第一个往后挪一位
+  assert.equal(client.tabInsertIndex(centers, 50), 1)
+  assert.equal(client.tabInsertIndex(centers, 80), 1)
+  // 越过第二个页签中心 → 插到它后面
+  assert.equal(client.tabInsertIndex(centers, 120), 2)
+  assert.equal(client.tabInsertIndex(centers, 191), 2)
+  // 最后页签之后 / `+` 按钮 / 页签条尾部空白 → 插到最后
+  assert.equal(client.tabInsertIndex(centers, 230), 3)
+  assert.equal(client.tabInsertIndex([], 100), 0)
+})
+
+test('moveTabToIndex：左右都能挪（按插入下标；插回原位/非法时原样返回）', () => {
   const tabs = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]
   const ids = (list) => list.map((tab) => tab.id)
-  assert.deepEqual(ids(client.moveTab(tabs, 4, 1, false)), [4, 1, 2, 3])
-  assert.deepEqual(ids(client.moveTab(tabs, 1, 4, true)), [2, 3, 4, 1])
-  assert.deepEqual(ids(client.moveTab(tabs, 1, 2, true)), [2, 1, 3, 4])
-  assert.deepEqual(ids(client.moveTab(tabs, 1, 2, false)), [1, 2, 3, 4])
-  assert.deepEqual(ids(client.moveTab(tabs, 2, 4, false)), [1, 3, 2, 4])
-  assert.deepEqual(ids(client.moveTab(tabs, 2, 4, true)), [1, 3, 4, 2])
-  assert.equal(client.moveTab(tabs, 9, 1, false), tabs)
-  assert.equal(client.moveTab(tabs, 1, 1, false), tabs)
+  // 往右拖
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 1, 2)), [2, 1, 3, 4])
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 1, 4)), [2, 3, 4, 1])
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 2, 4)), [1, 3, 4, 2])
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 2, 3)), [1, 3, 2, 4])
+  // 往左拖
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 4, 0)), [4, 1, 2, 3])
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 2, 0)), [2, 1, 3, 4])
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 3, 1)), [1, 3, 2, 4])
+  // 插回原位 / 紧随原位 / 越界限制 / 非法 id / 非法下标 → 原样返回（同一引用）
+  assert.equal(client.moveTabToIndex(tabs, 1, 0), tabs)
+  assert.equal(client.moveTabToIndex(tabs, 1, 1), tabs)
+  assert.equal(client.moveTabToIndex(tabs, 2, 2), tabs)
+  assert.equal(client.moveTabToIndex(tabs, 9, 2), tabs)
+  assert.equal(client.moveTabToIndex(tabs, 1, NaN), tabs)
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 1, 99)), [2, 3, 4, 1])
+  assert.deepEqual(ids(client.moveTabToIndex(tabs, 4, -3)), [4, 1, 2, 3])
   assert.deepEqual(ids(tabs), [1, 2, 3, 4])
 })

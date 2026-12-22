@@ -52,5 +52,5 @@
 | dev | DEV-014 | P1 | 刷新自愈：adb server 卡死时自动重启 adb server | 2026-12-18 |
 | dev | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
 
-*最后更新：2026-12-22 17:31*
+*最后更新：2026-12-22 17:48*
 <!-- awf:status:end -->
