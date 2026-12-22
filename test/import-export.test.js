@@ -125,6 +125,49 @@ test('loadSavedPanelState：阅读模式标签按 sourcePath 恢复为只读（�
   }
 })
 
+test('loadSavedPanelState：默认字号 12；旧快照的 11 一次性升到 12，v2 已保存的 11 原样保留', () => {
+  const storage = new Map()
+  const hadLocalStorage = Object.prototype.hasOwnProperty.call(globalThis.window, 'localStorage')
+  const previous = globalThis.window.localStorage
+  globalThis.window.localStorage = {
+    getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+    setItem: (key, value) => storage.set(key, String(value)),
+    key: () => null,
+    length: 0,
+  }
+  const makeTab = (id, serial, serialTouched) => ({
+    id,
+    serial,
+    serialTouched,
+    title: 'Logcat ' + id,
+    levels: new Set(['V', 'D', 'I', 'W', 'E']),
+    filterText: '',
+    paused: false,
+    follow: true,
+  })
+  const load = (key, extra) => {
+    storage.set(
+      key,
+      JSON.stringify({
+        activeId: 1,
+        tabs: [{ id: 1, title: 'Logcat 1', serial: 'A:5555', serialTouched: true, levels: ['I'], filterText: '', paused: false, follow: true }],
+        ...extra,
+      }),
+    )
+    return client.loadSavedPanelState([key], makeTab, ['V', 'D', 'I', 'W', 'E'], { time: true })
+  }
+  try {
+    assert.equal(load('no-font').fontSize, 12)
+    assert.equal(load('old-default', { fontSize: 11 }).fontSize, 12)
+    assert.equal(load('old-zoomed', { fontSize: 10 }).fontSize, 10)
+    assert.equal(load('v2-11', { v: 2, fontSize: 11 }).fontSize, 11)
+    assert.equal(load('v2-16', { v: 2, fontSize: 16 }).fontSize, 16)
+  } finally {
+    if (hadLocalStorage) globalThis.window.localStorage = previous
+    else delete globalThis.window.localStorage
+  }
+})
+
 test('parseImportedLog：Android Studio 导出格式（带年份 + PID-TID + Process 列）', () => {
   const text = [
     '2026-12-15 11:54:51.488  1408-3504  I  ANDR-PWR-OPT  vendor.qti.hardware.perf@2.2-service  perf_lockRelease() 301: Releasing handle:230757',

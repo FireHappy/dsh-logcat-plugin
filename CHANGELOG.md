@@ -7,6 +7,11 @@
 ### Added
 
 - **会话头 Logcat 入口按钮**：在 DSH 会话头右侧 utilities 区（`conversation.session.header.utilities`，与 dsh-awf-dashboard 的工作流按钮同一行）注册一个 Logcat 猫图标按钮，点击通过 `betterSidebar.openTab` 打开/聚焦右侧栏的 Logcat 页签（DEV-018）。
+- **工具按钮 hover 提示**：工具行 12 个图标按钮（刷新、级别开关、列、暂停/继续、跟随、导入、导出、清空）hover 时用面板内自定义浮层显示原 title 文案（约 120ms 出现，右对齐不溢出），不再叠原生 title（DEV-017）。
+
+### Changed
+
+- 日志正文默认字号由 11 调大到 12（表头、时间列与固定列宽按字号同步缩放）；旧版本保存的面板配置里 `fontSize: 11` 视为旧默认值一次性升到 12，之后 `⌘+` / `⌘-` 仍可在 7–20 间调整（DEV-019）。
 
 ### Fixed
 

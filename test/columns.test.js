@@ -41,9 +41,9 @@ test('colWidths：字号缩放时所有固定列同比例缩放', () => {
   assert.equal(zoomed.time, Math.ceil(23 * 20 * 0.6) + 10)
 })
 
-test('colWidths：非法字号回退到 11，最小列宽不低于 12', () => {
-  assert.deepEqual(client.colWidths(undefined), client.colWidths(11))
-  assert.deepEqual(client.colWidths(Number.NaN), client.colWidths(11))
+test('colWidths：非法字号回退到默认字号 12，最小列宽不低于 12', () => {
+  assert.deepEqual(client.colWidths(undefined), client.colWidths(12))
+  assert.deepEqual(client.colWidths(Number.NaN), client.colWidths(12))
   const tiny = client.colWidths(7)
   for (const key of ['app', 'pid', 'tid', 'level', 'tag']) {
     assert.ok(tiny[key] >= 12, key + ' 不应小于 12px')
