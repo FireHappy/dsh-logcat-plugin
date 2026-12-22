@@ -2,6 +2,12 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [Unreleased]
+
+### Added
+
+- **过滤历史 + 收藏**：过滤词回车/失焦后记入当前会话的过滤历史（去重、最近使用在前、上限 20）；过滤框聚焦即弹出下拉：`Show History N` 分组头 + 每行收藏星标、过滤词、当前日志命中行数（`99+` 封顶）、`×` 删除；收藏置顶，点行/`↑↓`+`Enter` 整条填回输入框。历史与收藏按 DSH 会话（sessionId）隔离保存在 `localStorage` 的 `dsh-logcat.filter-history.<sessionId>`。输入文字时历史匹配在前、常规补全在后（DEV-021）。
+
 ## [0.9.5] - 2026-12-22
 
 ### Added

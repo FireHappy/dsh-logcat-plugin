@@ -15,6 +15,7 @@
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | dev | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
+| dev | DEV-021 | P2 | verify | lead | 过滤框历史 + 收藏（按会话持久化） |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -28,6 +29,7 @@
 | dev | DEV-010 | P2 | verify | lead | 工具栏：跟随按钮对齐回到底部样式 + 导入/导出 |
 | dev | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | dev | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
+| dev | DEV-021 | P2 | verify | lead | 过滤框历史 + 收藏（按会话持久化） |
 
 ## 待处理
 
@@ -48,5 +50,5 @@
 | dev | DEV-014 | P1 | 刷新自愈：adb server 卡死时自动重启 adb server | 2026-12-18 |
 | dev | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
 
-*最后更新：2026-12-22 16:24*
+*最后更新：2026-12-22 16:50*
 <!-- awf:status:end -->

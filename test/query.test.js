@@ -74,3 +74,67 @@ test('buildFilterSuggestions：key 补全 / 值补全 / level 候选', () => {
   const bareItems = client.buildFilterSuggestions(lines, 'bt', 2)
   assert.ok(bareItems.items.some((item) => item.insert === 'bt_bta_dm'))
 })
+
+test('过滤历史：去重、MRU 置顶、上限 20、坏数据规范化', () => {
+  let store = client.normalizeFilterHistory(null)
+  assert.deepEqual(store, { history: [], favorites: [] })
+  store = client.addFilterHistory(store, '  tag:chatty  ')
+  store = client.addFilterHistory(store, 'level:error')
+  assert.deepEqual(store.history, ['level:error', 'tag:chatty'])
+  store = client.addFilterHistory(store, 'tag:chatty')
+  assert.deepEqual(store.history, ['tag:chatty', 'level:error'])
+  for (let i = 0; i < 30; i += 1) store = client.addFilterHistory(store, 'f' + i)
+  assert.equal(store.history.length, client.FILTER_HISTORY_MAX)
+  assert.equal(store.history[0], 'f29')
+  assert.equal(new Set(store.history).size, store.history.length)
+  assert.deepEqual(client.normalizeFilterHistory({ history: ['a', 3, '', 'a'], favorites: 'bad' }), {
+    history: ['a'],
+    favorites: [],
+  })
+})
+
+test('过滤收藏：切换、删除、按会话读写 localStorage', () => {
+  let store = { history: ['level:error', 'tag:chatty'], favorites: [] }
+  store = client.toggleFilterFavorite(store, 'tag:chatty')
+  assert.deepEqual(store.favorites, ['tag:chatty'])
+  store = client.toggleFilterFavorite(store, 'tag:chatty')
+  assert.deepEqual(store.favorites, [])
+  store = client.toggleFilterFavorite(store, 'level:error')
+  store = client.removeFilterHistory(store, 'level:error')
+  assert.deepEqual(store, { history: ['tag:chatty'], favorites: [] })
+
+  const memory = new Map()
+  globalThis.window.localStorage = {
+    getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => memory.set(key, String(value)),
+  }
+  try {
+    client.saveFilterHistory('sess-A', { history: ['level:error'], favorites: ['tag:chatty'] })
+    assert.ok(memory.has(client.FILTER_HISTORY_PREFIX + 'sess-A'))
+    assert.deepEqual(client.loadFilterHistory('sess-A'), { history: ['level:error'], favorites: ['tag:chatty'] })
+    assert.deepEqual(client.loadFilterHistory('sess-B'), { history: [], favorites: [] })
+  } finally {
+    delete globalThis.window.localStorage
+  }
+})
+
+test('buildFilterDropdown：收藏/历史在前、命中数、输入过滤与纯补全回退', () => {
+  const levels = ['V', 'D', 'I', 'W', 'E']
+  const store = { history: ['level:error', 'tag:chatty'], favorites: ['tag:chatty'] }
+  const empty = client.buildFilterDropdown(lines, levels, '', 0, store)
+  assert.equal(empty.historyCount, 2)
+  const historyItems = empty.items.filter((item) => item.kind === 'history')
+  assert.deepEqual(historyItems.map((item) => item.insert), ['tag:chatty', 'level:error'])
+  assert.equal(historyItems[0].favorite, true)
+  assert.equal(historyItems[0].replaceAll, true)
+  assert.equal(historyItems[0].count, 1)
+  assert.equal(historyItems[1].count, 1)
+
+  const typed = client.buildFilterDropdown(lines, levels, 'tag:', 4, store)
+  assert.equal(typed.items[0].kind, 'history')
+  assert.ok(typed.items.some((item) => item.kind !== 'history'))
+
+  const plain = client.buildFilterDropdown(lines, levels, 'lev', 3, null)
+  assert.ok(plain.items.every((item) => item.kind !== 'history'))
+  assert.equal(plain.historyCount, 0)
+})
