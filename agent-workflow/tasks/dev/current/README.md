@@ -12,4 +12,4 @@
 | DEV-012 | P2 | verify | lead | 工具行按钮去掉描边，增加 hover 反馈 |
 | DEV-015 | P2 | verify | lead | 插件市场卡片缩略图：仓库声明 screenshots.json（curated 截图） |
 | DEV-025 | P1 | verify | lead | 发版 v0.9.7：审计垫片 seq 缺口误报 + truncate console 刷屏修复，同步 npm |
-| DEV-026 | P1 | active | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
+| DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |

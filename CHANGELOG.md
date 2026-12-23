@@ -2,6 +2,12 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [Unreleased]
+
+### Changed
+
+- logcat 渲染性能优化（DEV-026）：同 serial 的多个页签共用一条 WebSocket（模块级订阅池，迟到订阅者补发 hello/backfill，最后退订才关闭）；收到的行先攒在 ref 队列里每 120ms 合帧一次 `setTabs`；暂停时行只进 ref 分块缓冲（≤10000 行 / 1 MiB，摊还裁剪），不再每帧 `setTabs`，恢复时一次性合并。
+
 ## [0.9.7] - 2026-12-22
 
 ### Fixed
