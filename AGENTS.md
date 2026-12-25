@@ -1,4 +1,4 @@
-<!-- awf:begin v1 digest:2b467dd8 -->
+<!-- awf:begin v1 digest:9402338b -->
 # dsh-logcat-plugin
 
 DSH 插件：Android Logcat 面板（Rust 日志核 + Node 宿主 + WebView 前端）
@@ -38,7 +38,7 @@ DSH 插件：Android Logcat 面板（Rust 日志核 + Node 宿主 + WebView 前�
 
 ## 任务路由
 
-路由决策（激活式路由 / 单会话 / 团队 / 派发四通道选择）在对应技能内（激活式路由见 `dsh-awf-dashboard/skills/cross-project-dispatch/SKILL.md` / 团队见 `dsh-awf-dashboard/skills/team-flow/SKILL.md`），按 `whenToUse` 自动匹配加载后逐条决策，本入口不重复。
+路由决策（单会话 / 团队 / 派发）在对应技能内（派发见 `dsh-awf-dashboard/skills/agent-dispatch/SKILL.md` / 团队见 `dsh-awf-dashboard/skills/team-flow/SKILL.md`），按 `whenToUse` 自动匹配加载后逐条决策，本入口不重复。
 
 ## 校验
 
@@ -59,11 +59,11 @@ DSH 插件：Android Logcat 面板（Rust 日志核 + Node 宿主 + WebView 前�
 
 ## 跨项目
 
-- 全局索引：`~/.agents/AGENTS.md`（别名 → 路径）；也可运行 `~/.agents/skills/agent-workflow-scaffold/bin/awf projects`
+- 工会（全局项目索引，工作流注册表的正式名称）：`~/.agents/projects.tsv`（数据）+ `~/.agents/AGENTS.md`（视图，别名 → 路径）；`awf register` 维护，`~/.agents/skills/agent-workflow-scaffold/bin/awf projects` / `awf find` 查阅
 - 按名字定位：`~/.agents/skills/agent-workflow-scaffold/bin/awf find <别名|ID>`
-- 若索引里还没有本仓库（clone/移动后），运行 `~/.agents/skills/agent-workflow-scaffold/bin/awf register`；`bootstrap` 会自动刷新已登记项目的路径
+- 若工会里还没有本仓库（clone/移动后），运行 `~/.agents/skills/agent-workflow-scaffold/bin/awf register`；`bootstrap` 会自动刷新已登记项目的路径
 - 派发前先确认目标项目有工作流且已登记为当前 harness 的工作区；满足后优先在目标工作区的会话中执行，不要默认无人值守（后台）执行
-- 派发工具（若 harness 提供）：`~/.agents/skills/cross-project-dispatch/scripts/awf-dispatch <别名|目录> <任务文件>`；前置检查失败时按提示补工作流/工作区
+- 派发工具：`~/.agents/skills/agent-dispatch/scripts/awf-peer`（已有会话 `list` / `send --worker` / `wait` / `read` / `status`，按客户端优先级选 Worker）；一次性 CLI 派发用同目录 `claude-run` / `codex-run`
 - 不要在调度方会话里直接改目标仓库；写入由目标 agent 在目标工作区完成
 
 ## 项目事实

@@ -166,7 +166,7 @@
 5. 子任务先 `verify/review`，再由主任务 Owner 合流归档
 6. 实现与复核尽量由不同会话/角色承担；复核必须独立重跑验证命令，不接受只读自述
 
-> 任务路由先判目标仓库：目标仓库 == 当前工作区时，小任务单会话、**可并行拆分才用团队**（三轨流程见 kit 的 `skills/team-flow/SKILL.md`）；目标仓库 ≠ 当前工作区时默认 `awf-dispatch` 派到目标项目自己的工作区会话，**团队不承载跨仓库任务**。本模板不绑定具体 harness。
+> 任务路由先判目标仓库：目标仓库 == 当前工作区时，小任务单会话、**可并行拆分才用团队**（三轨流程见 kit 的 `skills/team-flow/SKILL.md`）；目标仓库 ≠ 当前工作区时由 `agent-dispatch` 技能派到目标项目自己的 Worker 会话（无 Worker 时用一次性 CLI），**团队不承载跨仓库任务**。本模板不绑定具体 harness。
 
 ---
 
@@ -179,7 +179,7 @@
 3. 目标没有未提交改动 / 其他 active 任务
 4. 目标工作区可创建会话
 
-全过时优先在**目标工作区的会话**中执行，不要默认无人值守（后台）执行；详细流程见 `cross-project-dispatch/SKILL.md`。若当前 harness 提供派发工具，可用 `~/.agents/skills/cross-project-dispatch/scripts/awf-dispatch <别名|目录> <任务文件>` 自动检查并创建会话，否则按技能说明手动派发。
+全过时优先在**目标工作区的会话**中执行，不要默认无人值守（后台）执行；详细流程见 `agent-dispatch/SKILL.md`。用 `~/.agents/skills/agent-dispatch/scripts/awf-peer list --project <目标目录>` 找到目标项目 Worker 会话，再 `send --worker <名称>` 派发；没有常驻 Worker 时用同目录 `claude-run` / `codex-run -C <目标目录>` 一次性执行。
 
 跨仓库写入一律经派发完成：**团队不承载跨仓库任务**——成员会话工作区 = 建队方工作区，直接改目标仓库会越权或撞目标门禁；需要团队时只用于「拆票据 + 每目标一个成员派发等待 + 汇总回执」。
 
@@ -248,4 +248,4 @@
 /path/to/awf-kit/bin/awf upgrade <项目目录> --dry-run   # 只预览变更/保留
 ```
 
-`awf upgrade` 覆盖框架文件（templates/AGENTS.md.tmpl、README.md、check_workflow.sh 入口等骨架文件；派发实现只在 cross-project-dispatch 技能），**保留** `project.yaml`、`tasks/**`（账本历史）、`memory/**`、`agent-workflow/skills/**` 与 AGENTS.md 区块外内容；旧账本格式问题（归档块缺「状态」、旧英文表头 `| Status |`）由 `check` 输出修复指引。步骤与验收见 kit 的 `skills/upgrade/SKILL.md`。
+`awf upgrade` 覆盖框架文件（templates/AGENTS.md.tmpl、README.md、check_workflow.sh 入口等骨架文件；派发实现只在 agent-dispatch 技能），**保留** `project.yaml`、`tasks/**`（账本历史）、`memory/**`、`agent-workflow/skills/**` 与 AGENTS.md 区块外内容；旧账本格式问题（归档块缺「状态」、旧英文表头 `| Status |`）由 `check` 输出修复指引。步骤与验收见 kit 的 `skills/upgrade/SKILL.md`。
