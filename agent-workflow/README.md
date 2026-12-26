@@ -117,6 +117,20 @@
 **门禁**：状态为 `review` 的任务必须已有最近一条 `PASS` 记录，否则 `awf check` 失败。
 这样复核建立在可重放的证据上，而不是"应该跑过了"的推测。
 
+### 评审冻结快照（DEV-264）
+
+进入 `review` 前必须 **commit**（WIP commit 可）并记录冻结基线：
+
+```sh
+awf review-baseline <ID>   # 要求工作区干净；写任务字段「评审基线」= 当前 HEAD SHA
+```
+
+`awf check` 对 `状态=review` 的任务校验：`评审基线` 存在且可解析、是 HEAD 祖先、工作区干净、基线之后只有 `agent-workflow/` 账本改动——否则 FAIL（不允许带脏工作区进 review）。
+
+- **reviewer 只读该 SHA**：`git show <sha>:<path>` / `git diff <sha>~1 <sha>`，不看未提交工作区与实现者自述；复核结论写清所审基线 SHA。
+- **复核者由实现 Worker 自己指定（Manager 不指派）**：Worker 自己发起并指定独立复核子 agent / 会话（非实现者、只读、独立重跑）；Manager 只验收、不指派复核者，仅在 Worker 请求或跨任务对照时协调交叉复核；复核记录必须写明复核者（子 agent 名称 / 会话 ID）与所审 `评审基线` SHA。
+- **修复后 old→new delta 复审**：修复 commit → `awf review-baseline <ID>` 记新基线 → `git diff <旧基线>..<新基线> -- . ':!agent-workflow'` 只审增量 + 重跑 `awf verify`，结论写 `复审 delta`。
+
 ### 审批收件箱（Needs review，DEV-239）
 
 `awf inbox` 汇总 `tasks/*/current/` 中所有等人拍板的 gate，只读、不改账本：
@@ -148,6 +162,7 @@
 5. 任务完成时由 `awf status` 刷新 `tasks/status.md`
 6. 归档前必须通过 `./check_workflow.sh`
 7. 进入 `review` 前必须 `awf verify <ID>` 至少一次 PASS（Script 节点门禁）
+8. 任务号跨 worktree 原子分配：新任务号一律 `awf task-id <type>`（锁与计数在 git common dir，扫描所有 worktree / 分支 / 主账本已有号，按类型单调递增、永不复用）；**禁止手数自己分支账本「最大号 +1」**。`awf check` / `awf validate` 会检 current/done/todo 重复任务 ID（撞号）并报错与给改号指引
 
 ---
 
@@ -164,9 +179,38 @@
 3. `project.yaml` 的 `serialized` 列出的文件只能由主线修改
 4. 账本（`current.md` / `status.md`）只由主线写，子任务返回结构化结果
 5. 子任务先 `verify/review`，再由主任务 Owner 合流归档
-6. 实现与复核尽量由不同会话/角色承担；复核必须独立重跑验证命令，不接受只读自述
+6. **复核者由实现 Worker 自己指定**（独立复核子 agent / 会话，非实现者、只读、独立重跑）；Manager 不指派复核者、只验收（仅 Worker 请求 / 跨任务对照时协调交叉复核）；复核必须独立重跑验证命令，不接受只读自述；复核记录写明复核者（子 agent 名称 / 会话 ID）与 `评审基线` SHA
+
+### 工作树隔离（一任务一 worktree，写任务默认）
+
+涉及仓库写入的任务默认**一任务一 worktree**：
+
+1. 在目标项目基于最新主分支建独立 worktree + 任务分支：分支 `feat/<任务ID>-<slug>`（缺陷可 `fix/<任务ID>-<slug>`），路径 `<repo>.worktrees/<任务ID>` 或项目约定目录（仓库外，主树 `git status` 保持干净）；基线 kit 是 `dev`、多数项目 `main`，不要硬编码
+2. 实现、验证（check / smoke / test）与独立复核都在 worktree 内完成；只本地 commit 到任务分支，**不 push**
+3. **Worker 会话 cwd 保持目标项目主目录**，不把 worktree 注册成新项目 / 新工作区（工会、`[awf]` 会话池与 DSH 工作区分组按主目录匹配）；任务包写 worktree 路径，Worker 在 worktree 内操作
+4. **验证 + 独立复核 PASS 后自动合入，无需老板 / Manager 再次确认**：用 `awf merge <分支> --task <ID> --worktree <path> --json` 串行合入 —— git common dir 的 `awf-merge.lock` lease 锁 → rebase 最新主分支 → `merge --ff-only` → 主分支复跑 gate（`--gate` / 任务 `验证` 字段 / `check_workflow.sh` + `test/smoke.sh`）→ 清理 worktree 与临时分支；gate 失败自动回滚到合并前并保留 worktree/分支。**禁止多会话并发改主分支指针**（`awf merge-lock status --json` 看锁；`acquire|renew|release` 手动持锁）
+5. 例外：纯查询 / 只读、不涉及仓库写入的任务不建 worktree
+6. 复核冻结：进 review 前 commit + `awf review-baseline <ID>`，reviewer 只读 `评审基线` SHA，修复后 old→new delta 复审（见上「评审冻结快照」）；复核记录写明复核者（子 agent 名称 / 会话 ID）与 `评审基线` SHA
 
 > 任务路由先判目标仓库：目标仓库 == 当前工作区时，小任务单会话、**可并行拆分才用团队**（三轨流程见 kit 的 `skills/team-flow/SKILL.md`）；目标仓库 ≠ 当前工作区时由 `agent-dispatch` 技能派到目标项目自己的 Worker 会话（无 Worker 时用一次性 CLI），**团队不承载跨仓库任务**。本模板不绑定具体 harness。
+
+---
+
+## 角色与权限（worker_role，DEV-263）
+
+`agent-workflow/project.yaml` 的 `worker_role: manager|worker|trigger`（未填 = worker）决定角色，可选 `reports_to: manager`；`awf init --worker-role ...` 可直接写。`awf projects` / `awf find` / 工会索引展示「角色类型」并保留 `role` 描述；`awf check` 校验非法值。完整协议、示例（agent-manager / default-worker / trigger）与模板：`~/.agents/skills/agent-workflow-scaffold/references/role-protocol.md`。
+
+| 角色 | 职责 | 禁止 |
+|---|---|---|
+| **Manager**（`manager`） | 分析需求 / 拆分 / 归属判断 / 派发 / **接收升级事项**并协调冲突阻塞 / 跟踪验收汇报（**唯一**跨项目派发、改派、改优先级、拍板） | 不做具体开发（自执行需审批）；不接非升级的日常进展 / 普通协调 |
+| **Worker**（`worker`） | 只接单开发、验证、按回执格式反馈结果；同项目内实现 / 测试 / 文档 / 修复自决，任务号 / 合并 / rebase / 文件范围冲突走项目级 lead / 整合 owner / 分配器 / merge 锁或 Worker 间直接沟通 | 不跨项目派活、不改范围 / 优先级、不绕过 Manager 拍板；升级门槛外不回报 Manager |
+| **Trigger Worker**（`trigger`） | 监听 cron / IM / 告警 / webhook / CI / PR / 文件 / 巡检等触发源，校验 / 去重 / 幂等 / 防抖 / 限流，按触发源 / 目标项目 / 优先级聚合 digest 后向 Manager 提交标准任务提案，维护触发配置与日志；仅 `risk: low` 且命中 Manager 预配置路由规则可自动开低风险任务票 | 不做开发、不直接派活、不改优先级 / 范围；不确定 / 高风险 / 跨项目 / 需老板拍板才升级 Manager |
+
+- **协调分级（role-protocol §2.1）**：Manager 不是所有问题的默认协调者。同项目冲突先走项目级 lead / 整合 owner / 分配器 / merge 锁或 Worker 间直接沟通；**仅**需求不清 / 范围 / 优先级 / 验收需拍板、跨项目冲突、外部资源 / 权限阻塞、方案取舍需业务决策、违背流程 / 风险、项目内已无法解决 → 升级 Manager。
+- **Worker 遇阻 / 升级** → 标准 **`[阻塞]` 报告**（问题 / 已尝试 / 候选方案 / 需谁决策，`references/blocked-report.template.md` + `.schema.json`）回报 Manager；普通进展 / 回执不刷 Manager。
+- **Trigger 提案**：来源与原始内容、时间、触发 ID、去重键、建议目标项目 / 验收 / 优先级、期望响应时限 → `references/trigger-proposal.schema.json`；按触发源 / 目标项目 / 优先级聚合 digest（`aggregation`），`risk` / `auto_route` 仅在 low 且命中 Manager 预配置规则时可自动开低风险任务票；建议仅为建议，由 Manager 决策。
+- **流转**：触发源 → Trigger digest 提案 → Manager 决策派发 → Worker 开发验证（同项目冲突走项目级 lead 等）→ 回执 / 升级门槛 `[阻塞]` → Manager 协调验收。
+- **派发门禁**：`awf-peer send` 按发起方 cwd 项目的 `worker_role` 校验；非 manager 拒绝派发。Worker / Trigger 回报 Manager 用 `awf-peer send --report --no-reply --project <Manager 项目目录> dsh:<Manager 会话> "<[阻塞] 报告 / 提案>"`；`awf-peer role --json` 查角色。
 
 ---
 
@@ -216,7 +260,7 @@
 
 ## 安全边界
 
-1. 归档后提交一次本地 commit，**不自动 push 或合并**
+1. 归档后提交一次本地 commit，**不自动 push**；写任务的 worktree 分支按「工作树隔离」在验证 + 独立复核 PASS 后自动合入主分支（无需二次确认），其余合并由用户明确触发
 2. 发现严重回归先记录影响范围并停下，与用户确认回滚或修复策略
 3. 未知字段、协议、外部依赖必须查证，查不到就标记阻塞并询问
 4. 验证命令不可用时必须显式记录（环境缺失、设备不可用、权限不足）
@@ -249,3 +293,8 @@
 ```
 
 `awf upgrade` 覆盖框架文件（templates/AGENTS.md.tmpl、README.md、check_workflow.sh 入口等骨架文件；派发实现只在 agent-dispatch 技能），**保留** `project.yaml`、`tasks/**`（账本历史）、`memory/**`、`agent-workflow/skills/**` 与 AGENTS.md 区块外内容；旧账本格式问题（归档块缺「状态」、旧英文表头 `| Status |`）由 `check` 输出修复指引。步骤与验收见 kit 的 `skills/upgrade/SKILL.md`。
+
+
+## Workflow v2 精简说明
+
+实现完成 → Worker 自测 → 独立 child reviewer 返回 PASS/FAIL + 简短理由 → 自动合入。review-record、评审基线冻结、delta 重锚和 rebase/ff-only 不再是强制门禁；历史记录保持兼容展示。awf merge 使用普通 `git merge --no-ff`，自动刷新账本投影。Worker 派发消息自动带【时间纪律】前缀，可用 `AWF_PEER_TIME_DISCIPLINE=0` 关闭。
