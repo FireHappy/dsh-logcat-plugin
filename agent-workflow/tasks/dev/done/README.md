@@ -17,6 +17,7 @@
 | DEV-014 | P1 | 刷新自愈：adb server 卡死时自动重启 adb server | 2026-12-18 |
 | DEV-013 | P1 | npm 发布：dsh-logcat-plugin 0.9.3 与安装文档 | 2026-12-17 |
 | DEV-003 | P0 | M1：Logcat 面板骨架（侧栏 Tab + 设备/级别/过滤/暂停/清空） | 2026-12-14 |
+| DEV-025 | P1 | 发版 v0.9.7：审计垫片 seq 缺口误报 + truncate console 刷屏修复，同步 npm | - |
 | DEV-007 | P1 | 设备下拉「通过 IP 连接」：POST /logcat/connect + 连接弹窗 | - |
 | DEV-002 | P0 | M1-A：requestRejection 鉴权门 + 热重载装载验证 | - |
 | DEV-001 | P0 | M0 通道 spike：插件注册 HTTP 路由 + WS 假日志 | - |
