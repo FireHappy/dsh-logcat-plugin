@@ -157,6 +157,7 @@ function createFakeCore(options = {}) {
     adbServerHung = false,
     adbListenerPid = 4242,
     adbConnectBroken = false,
+    adbMissing = false,
   } = options
 
   let streamKilled = false
@@ -181,6 +182,15 @@ function createFakeCore(options = {}) {
 
     const sub = args[0]
     if (command !== CORE_PATH) {
+      if (command === 'adb' && adbMissing) {
+        // adb 不在 PATH：spawn 直接 ENOENT。
+        setImmediate(() => {
+          const error = new Error('spawn adb ENOENT')
+          error.code = 'ENOENT'
+          child.emit('error', error)
+        })
+        return child
+      }
       // ---- DEV-014：adb server 卡死自愈的假 adb ----
       if (command === 'adb' && sub === 'devices') {
         if (adbServerHung && !adbServerRecovered) return child // 永不回包：等探针超时
@@ -1336,6 +1346,40 @@ try {
           1,
           '不应重试 adb connect',
         )
+      },
+    )
+  })
+
+  await checkAsync('POST /remote/logcat/reset：adb 不在 PATH（adb_missing）→ 即使 TCP 可达也不重启 adb server', async () => {
+    const missingCore = createFakeCore({ devices: [], adbConnectBroken: true, adbMissing: true })
+    const kills = []
+    await withScenario(
+      {
+        fakeCore: missingCore,
+        adbServer: {
+          tcpProbeImpl: async () => true,
+          killImpl: (pid, signal) => {
+            kills.push([pid, signal])
+          },
+          sleepImpl: async () => {},
+        },
+      },
+      async ({ port: scenarioPort, fake }) => {
+        const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+          method: 'POST',
+          body: { serial: SERIAL },
+        })
+        assert.equal(response.status, 200)
+        const body = JSON.parse(response.body)
+        assert.equal(body.ok, true)
+        assert.equal('adbRestarted' in body, false, 'adb_missing 时不应重启 adb server')
+        assert.deepEqual(kills, [], 'adb 不存在时不应杀 5037 监听')
+        assert.equal(
+          fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'start-server'),
+          false,
+          'adb 不存在时不应 start-server',
+        )
+        assert.equal(body.connected[0].ok, false)
       },
     )
   })

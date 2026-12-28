@@ -275,4 +275,5 @@ test('probeTcpReachable：非法地址 → false（不抛异常）', async () =>
   assert.equal(await probeTcpReachable('host:notaport'), false)
   assert.equal(await probeTcpReachable('192.0.2.1:99999'), false)
   assert.equal(await probeTcpReachable(null), false)
+  assert.equal(await probeTcpReachable('a\0b:5555'), false, 'host 含 NUL 应返回 false 而不是 reject')
 })

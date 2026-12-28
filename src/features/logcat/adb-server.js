@@ -255,7 +255,14 @@ export function probeTcpReachable(address, options = {}) {
   }
   return new Promise((resolve) => {
     let settled = false
-    const socket = net.connect({ host, port })
+    let socket
+    try {
+      socket = net.connect({ host, port })
+    } catch {
+      // host 含 NUL 等畸形输入：net.connect 会同步抛，不能让它变成 reject。
+      resolve(false)
+      return
+    }
     const finish = (reachable) => {
       if (settled) return
       settled = true
