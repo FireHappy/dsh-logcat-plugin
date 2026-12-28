@@ -2,6 +2,12 @@
 
 本文件记录 dsh-logcat-plugin 的正式版本变更；遵循语义化版本，tag 形如 `vX.Y.Z`。
 
+## [Unreleased]
+
+### Fixed
+
+- 刷新时自愈 adb server 异常态（DEV-030）：`adb connect` 失败但纯 TCP 探针显示设备 `host:port` 仍可达（`adb devices` 仍正常回包 → DEV-014 的 3 秒探针看不出来），自动 `SIGKILL` 5037 的 adb 监听 → `adb start-server` → 重试一次 `adb connect` 并重置 logcat 流（响应 `adbRestarted:true`，toast「adb server 异常，已自动重启并刷新 logcat」）；TCP 不可达（设备真掉线）时不重启 adb server。
+
 ## [0.9.8] - 2026-12-28
 
 ### Changed

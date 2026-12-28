@@ -19,6 +19,7 @@
  */
 
 import { spawn as nodeSpawn } from 'node:child_process'
+import net from 'node:net'
 
 import { runProcess } from './devices.js'
 
@@ -224,4 +225,47 @@ export async function recoverAdbServer(spawnImpl = nodeSpawn, options = {}) {
   if (!recovered && probe.kind === 'adb_missing') message = probe.message
   if (!recovered && !started && start.error !== undefined) message = start.error.message
   return { recovered, killed, attempts, started, probe, message }
+}
+
+/** TCP 可达探针的超时：同局域网 ~1–100ms，跨网段也多在 1s 内。 */
+export const TCP_REACH_TIMEOUT_MS = 1_000
+
+/**
+ * 纯 TCP 可达性探测（只 connect，不做 adb 协议的 CNXN 握手）。
+ *
+ * 用来区分两种「adb connect 失败」：
+ * - 设备真的掉线（断电 / WiFi 关了）→ 端口连不上 → 不动 adb server；
+ * - 设备 WiFi 还在、5555 端口仍可连，但 adb server 的 transport 状态坏了
+ *   （2026-12-28 19:44 掉线后 `adb connect` 立即回 `No route to host`，而
+ *   `adb devices` 还能正常回包）→ 说明是 adb server 异常态 → 重启它。
+ *
+ * @param {string} address 已规范化的 `host:port`
+ * @param {{ timeoutMs?: number }} [options]
+ * @returns {Promise<boolean>}
+ */
+export function probeTcpReachable(address, options = {}) {
+  const { timeoutMs = TCP_REACH_TIMEOUT_MS } = options
+  const text = typeof address === 'string' ? address : ''
+  const at = text.lastIndexOf(':')
+  if (at <= 0) return Promise.resolve(false)
+  const host = text.slice(0, at).replace(/^\[|\]$/g, '')
+  const port = Number(text.slice(at + 1))
+  if (host.length === 0 || !Number.isInteger(port) || port <= 0 || port > 65535) {
+    return Promise.resolve(false)
+  }
+  return new Promise((resolve) => {
+    let settled = false
+    const socket = net.connect({ host, port })
+    const finish = (reachable) => {
+      if (settled) return
+      settled = true
+      socket.removeAllListeners()
+      socket.destroy()
+      resolve(reachable)
+    }
+    socket.setTimeout(timeoutMs)
+    socket.once('connect', () => finish(true))
+    socket.once('timeout', () => finish(false))
+    socket.once('error', () => finish(false))
+  })
 }

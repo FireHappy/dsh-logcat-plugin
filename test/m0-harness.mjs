@@ -156,6 +156,7 @@ function createFakeCore(options = {}) {
     lineIntervalMs = 2,
     adbServerHung = false,
     adbListenerPid = 4242,
+    adbConnectBroken = false,
   } = options
 
   let streamKilled = false
@@ -163,6 +164,9 @@ function createFakeCore(options = {}) {
   const invocations = []
   // DEV-014：adb server 卡死自愈场景。`adb devices` 挂起直到 start-server 后恢复。
   let adbServerRecovered = !adbServerHung
+  // DEV-030：adb server 异常态场景。`adb devices` 正常回包，但 `adb connect` 对
+  // TCP 可达的设备立即回 No route to host，直到重启（start-server）后才恢复。
+  let adbConnectBrokenNow = adbConnectBroken
 
   const spawn = (command, args = []) => {
     invocations.push([command, ...args])
@@ -189,9 +193,23 @@ function createFakeCore(options = {}) {
         })
         return child
       }
+      if (command === 'adb' && sub === 'connect') {
+        setImmediate(() => {
+          if (adbConnectBrokenNow) {
+            // adb 对 connect 失败有时仍退出 0；connectDevice 按输出里的 failed 判失败。
+            child.stdout.end(`failed to connect to '${args[1]}': No route to host\n`)
+            child.emit('close', 0, null)
+            return
+          }
+          child.stdout.end(`connected to ${args[1]}\n`)
+          child.emit('close', 0, null)
+        })
+        return child
+      }
       if (command === '/usr/sbin/lsof') {
         setImmediate(() => {
-          if (!adbServerHung || adbServerRecovered) {
+          const hung = adbServerHung && !adbServerRecovered
+          if (!hung && !adbConnectBrokenNow) {
             child.emit('close', 1, null)
             return
           }
@@ -210,6 +228,7 @@ function createFakeCore(options = {}) {
       if (command === 'adb' && sub === 'start-server') {
         setImmediate(() => {
           adbServerRecovered = true
+          adbConnectBrokenNow = false
           child.stdout.end('* daemon started successfully\n')
           child.emit('close', 0, null)
         })
@@ -1239,6 +1258,84 @@ try {
           ws.client.close()
         }
         await new Promise((resolve) => setTimeout(resolve, 60))
+      },
+    )
+  })
+
+  await checkAsync('POST /remote/logcat/reset：adb connect 报 No route to host 但 TCP 可达 → 重启 adb server 并重试 connect（adbRestarted:true）', async () => {
+    const brokenCore = createFakeCore({ devices: [], adbConnectBroken: true })
+    const kills = []
+    await withScenario(
+      {
+        fakeCore: brokenCore,
+        adbServer: {
+          tcpProbeImpl: async (address) => address === SERIAL,
+          killImpl: (pid, signal) => {
+            kills.push([pid, signal])
+          },
+          sleepImpl: async () => {},
+        },
+      },
+      async ({ port: scenarioPort, fake }) => {
+        const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+          method: 'POST',
+          body: { serial: SERIAL },
+        })
+        assert.equal(response.status, 200)
+        const body = JSON.parse(response.body)
+        assert.equal(body.ok, true)
+        assert.equal(body.adbRestarted, true, '发生自动重启时响应应带 adbRestarted:true')
+        assert.deepEqual(kills, [[4242, 'SIGKILL']], '应 SIGKILL 5037 的 adb 监听进程')
+        assert.equal(body.connected.length, 1)
+        assert.equal(body.connected[0].ok, true, '重启后重试 adb connect 应成功')
+        assert.notEqual(body.connected[0].skipped, true, '重试成功后不应带 skipped')
+        const connects = fake.invocations.filter(
+          ([command, sub]) => command === 'adb' && sub === 'connect',
+        )
+        assert.equal(connects.length, 2, 'connect 失败后应重试一次')
+        assert.ok(
+          fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'start-server'),
+          '应执行 adb start-server',
+        )
+      },
+    )
+  })
+
+  await checkAsync('POST /remote/logcat/reset：adb connect 失败且 TCP 不可达（设备真掉线）→ 不重启 adb server', async () => {
+    const brokenCore = createFakeCore({ devices: [], adbConnectBroken: true })
+    const kills = []
+    await withScenario(
+      {
+        fakeCore: brokenCore,
+        adbServer: {
+          tcpProbeImpl: async () => false,
+          killImpl: (pid, signal) => {
+            kills.push([pid, signal])
+          },
+          sleepImpl: async () => {},
+        },
+      },
+      async ({ port: scenarioPort, fake }) => {
+        const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+          method: 'POST',
+          body: { serial: SERIAL },
+        })
+        assert.equal(response.status, 200)
+        const body = JSON.parse(response.body)
+        assert.equal(body.ok, true)
+        assert.equal('adbRestarted' in body, false, 'TCP 不可达时不应重启 adb server')
+        assert.deepEqual(kills, [], '不应杀任何进程')
+        assert.equal(body.connected[0].ok, false, 'connect 失败结果应原样返回')
+        assert.equal(
+          fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'start-server'),
+          false,
+          '不应 start-server',
+        )
+        assert.equal(
+          fake.invocations.filter(([command, sub]) => command === 'adb' && sub === 'connect').length,
+          1,
+          '不应重试 adb connect',
+        )
       },
     )
   })

@@ -214,7 +214,7 @@ Logcat 体验；本插件把这一层独立出来，作为 DSH 的页签工具�
 | 导入 / 导出（阅读模式） | 已实现 | 导出当前过滤视图为 `logcat-YYYYMMDD-HHmmss.log`；导入 `.log`/`.txt` 新开只读页签（标题 = 文件名），可再过滤/复制；只读页签源文件路径随配置保存，刷新后按 `GET /remote/logcat/file` 重读源文件，源文件不在就不恢复该页签（用户 m06953） |
 | 显示列 / 表头 | 已实现 | Time / PID-TID / Tag / Process / Level / Message，配置随会话持久化；日志正文默认字号 12（`⌘+` / `⌘-` 7–20 调节），工具按钮 hover 有自定义提示 |
 | 快捷键 | 已实现（部分） | `⌘F` `⌘⌫` `⌃⌘R` `Space` `⌘↓` `⌘+/-` `⌘A`；`⌘R` 被 DSH 桌面端 `page.refresh` 占用 |
-| 断线恢复 / 掉线自愈 | 已实现 | WS 退避重连；刷新时 adb 在线跳过 `adb connect`、掉线先 `adb connect`；`host:port` 掉线在 WS 升级时也先 `adb connect`；adb server 卡死（探针超时/daemon 级错误）时自动 SIGKILL + `adb start-server` 再刷新 |
+| 断线恢复 / 掉线自愈 | 已实现 | WS 退避重连；刷新时 adb 在线跳过 `adb connect`、掉线先 `adb connect`；`host:port` 掉线在 WS 升级时也先 `adb connect`；adb server 卡死（探针超时/daemon 级错误）时自动 SIGKILL + `adb start-server` 再刷新；adb 掉线后 server 异常态（`adb devices` 正常但 `adb connect` 对 TCP 可达的设备报 `No route to host`）时，刷新用纯 TCP 探针确认后重启 adb server 并重试 `adb connect`（DEV-030） |
 | 全文搜索 / 折叠 / 导出 / fanout 多设备 | 未实现 | 属 V2 范围（评审决议 #4） |
 
 与评审决议的差异：

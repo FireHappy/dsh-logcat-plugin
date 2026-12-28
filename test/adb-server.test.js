@@ -7,11 +7,13 @@
 
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import net from 'node:net'
 import { test } from 'node:test'
 
 import {
   ADB_PROBE_TIMEOUT_MS,
   probeAdbServer,
+  probeTcpReachable,
   recoverAdbServer,
 } from '../src/features/logcat/adb-server.js'
 
@@ -243,4 +245,34 @@ test('recoverAdbServer：start-server 超时 + 复验仍失败 → recovered:fal
 
 test('ADB_PROBE_TIMEOUT_MS 默认 3 秒（健康时 ~20ms，3s 不回即视为卡死）', () => {
   assert.equal(ADB_PROBE_TIMEOUT_MS, 3000)
+})
+
+
+test('probeTcpReachable：监听中的 127.0.0.1 端口 → true', async () => {
+  const server = net.createServer((socket) => socket.end())
+  server.listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+  try {
+    assert.equal(await probeTcpReachable(`127.0.0.1:${port}`, { timeoutMs: 500 }), true)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('probeTcpReachable：端口已关闭 → false（不会挂起）', async () => {
+  const server = net.createServer()
+  server.listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+  await new Promise((resolve) => server.close(resolve))
+  assert.equal(await probeTcpReachable(`127.0.0.1:${port}`, { timeoutMs: 300 }), false)
+})
+
+test('probeTcpReachable：非法地址 → false（不抛异常）', async () => {
+  assert.equal(await probeTcpReachable(''), false)
+  assert.equal(await probeTcpReachable('onlyhost'), false)
+  assert.equal(await probeTcpReachable('host:notaport'), false)
+  assert.equal(await probeTcpReachable('192.0.2.1:99999'), false)
+  assert.equal(await probeTcpReachable(null), false)
 })
