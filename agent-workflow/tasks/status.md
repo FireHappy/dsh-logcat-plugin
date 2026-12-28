@@ -18,6 +18,7 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
+| dev | DEV-030 | P1 | active | lead | 刷新时自愈 adb server 异常态：adb connect 失败但 TCP 可达 → 重启 adb server 并重试 connect |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -54,5 +55,5 @@
 | dev | DEV-020 | P1 | 发版 v0.9.5：默认字号 12 + 会话头入口 + 工具提示，同步 npm | 2026-12-22 |
 | dev | DEV-019 | P2 | 日志正文默认字号 11 → 12（旧配置一次性迁移） | 2026-12-22 |
 
-*最后更新：2026-12-28 16:01*
+*最后更新：2026-12-28 20:53*
 <!-- awf:status:end -->
