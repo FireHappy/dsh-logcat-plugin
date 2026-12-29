@@ -156,9 +156,21 @@ npm test
 # 宿主通道 harness（路由 / 鉴权 / WS 帧 / 热重载，无需 adb 与真机）
 node test/m0-harness.mjs
 
+# 真机模拟测试（真机 + 真 adb server + 真 logcat-core，走插件真实 HTTP / WebSocket 路由）
+# 前提：adb 在 PATH、station 在线（默认 serial 192.168.3.102:5555，可用 LOGCAT_TEST_SERIAL 覆盖）、
+#       logcat-core 已构建。注意：会 SIGSTOP / SIGKILL 真实 adb server、短暂断连再重连设备，
+#       请串行执行并先持设备锁（device-lock station3）。
+npm run test:device
+
 # 工作流校验
 ./agent-workflow/check_workflow.sh
 ```
+
+真机模拟用例（`test/real-device-sim.mjs`，断言的是可观察结果——收到的日志行、adb server pid、设备状态、reset 响应、cleared 帧）：
+- **S1 基线**：在线设备刷新 → 跳过 `adb connect`、不重启 adb server、pid 不变，流重置后继续收行；
+- **S2 链路断**：`adb disconnect` 后刷新 → 自动 `adb connect` 拉回并继续收行；
+- **S3 adb server 卡死**：`SIGSTOP` 5037 的 adb server → `adb devices` 无响应 → 刷新 → 3 秒探针超时 → `SIGKILL` 旧 server + `adb start-server` → `adbRestarted:true`、pid 变化 → 自动 connect → 继续收行；
+- **S4 异常态（模拟）**：本机起一个「TCP 可达但不是 adb」的监听端口 → `adb connect` 失败但 TCP 探针可达 → 刷新 → 判定 adb server 异常并重启（`adbRestarted:true`）→ 重试 connect 仍失败（符合预期）→ 恢复 station 后刷新 → 继续收行。
 
 ## 已知问题 / 排障
 

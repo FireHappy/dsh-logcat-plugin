@@ -4,9 +4,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 面板状态栏「在线」时不再显示「在线 · 最后收行 Xs 前」倒计时字样（DEV-031）：同时删掉只为它存在的 1 秒 `nowTick` interval，不再每秒白白重渲染。
+
 ### Fixed
 
 - 刷新时自愈 adb server 异常态（DEV-030）：`adb connect` 失败但纯 TCP 探针显示设备 `host:port` 仍可达（`adb devices` 仍正常回包 → DEV-014 的 3 秒探针看不出来），自动 `SIGKILL` 5037 的 adb 监听 → `adb start-server` → 重试一次 `adb connect` 并重置 logcat 流（响应 `adbRestarted:true`，toast「adb server 异常，已自动重启并刷新 logcat」）；TCP 不可达（设备真掉线）时不重启 adb server。
+
+### Added
+
+- 真机模拟测试套件 `test/real-device-sim.mjs`（`npm run test:device`，DEV-032）：用真机 + 真 adb server + 真 logcat-core 走插件真实 HTTP/WebSocket 路由，模拟「在线刷新 / 链路断 / adb server 卡死（SIGSTOP）/ adb server 异常态（TCP 可达但 connect 失败）」等场景并断言可观察结果（收行、adb server pid、设备状态、reset 响应）。
 
 ## [0.9.8] - 2026-12-28
 

@@ -51,6 +51,7 @@
   "scripts": {
     "build:core": "cargo build --release --manifest-path crates/logcat-core/Cargo.toml",
     "test": "node --test \"test/*.test.js\"",
+    "test:device": "node test/real-device-sim.mjs",
     "prepublishOnly": "npm test"
   },
   "dsh": {
