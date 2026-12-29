@@ -3,6 +3,8 @@
 # 由 `awf install-hooks` 安装到 .git/hooks/pre-commit（模板源：kit templates/pre-commit，
 # 或项目 agent-workflow/templates/pre-commit，后者由 `awf upgrade` 复制）。
 # 行为：提交前自动运行 ./agent-workflow/check_workflow.sh；未通过即拒绝提交并给出中文提示。
+# DEV-366：一并拦截「纯账本/状态」commit（一任务一个有意义 commit）；awf merge 的
+# 归档/status 更新由 awf 折入 merge commit（--no-verify），不走本守卫。
 # 只检查、不改写任何文件、不 push；卸载：awf install-hooks --uninstall。
 set -u
 
@@ -13,12 +15,37 @@ cd "$root" || exit 0
 # 非 agent-workflow 项目（钩子装错位置）直接放行。
 [ -x ./agent-workflow/check_workflow.sh ] || exit 0
 
-if ./agent-workflow/check_workflow.sh >/dev/null 2>&1; then
-  exit 0
+if ! ./agent-workflow/check_workflow.sh >/dev/null 2>&1; then
+  echo "== awf pre-commit：check_workflow.sh 未通过，已拒绝本次提交 ==" >&2
+  echo "   查看 FAIL：./agent-workflow/check_workflow.sh（或 ~/.agents/skills/agent-workflow-scaffold/bin/awf check）" >&2
+  echo "   修复后重试 git commit；确需跳过（不推荐）：git commit --no-verify" >&2
+  echo "   卸载本钩子：~/.agents/skills/agent-workflow-scaffold/bin/awf install-hooks --uninstall" >&2
+  exit 1
 fi
 
-echo "== awf pre-commit：check_workflow.sh 未通过，已拒绝本次提交 ==" >&2
-echo "   查看 FAIL：./agent-workflow/check_workflow.sh（或 ~/.agents/skills/agent-workflow-scaffold/bin/awf check）" >&2
-echo "   修复后重试 git commit；确需跳过（不推荐）：git commit --no-verify" >&2
-echo "   卸载本钩子：~/.agents/skills/agent-workflow-scaffold/bin/awf install-hooks --uninstall" >&2
-exit 1
+# DEV-366「一任务一个有意义 commit」：只有账本/状态自动生成物被暂存时拒绝提交。
+# 允许与代码/测试/文档同 commit（任务证据不丢）；确需单独保存账本时显式设
+# AWF_ALLOW_LEDGER_COMMIT=1 或 git commit --no-verify。
+if [ "${AWF_ALLOW_LEDGER_COMMIT:-0}" != "1" ]; then
+  staged="$(git diff --cached --name-only --diff-filter=ACDMRTUXB 2>/dev/null)"
+  if [ -n "$staged" ]; then
+    ledger_only=1
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      case "$f" in
+        agent-workflow/tasks/*|agent-workflow/memory/cache/*) ;;
+        *) ledger_only=0 ;;
+      esac
+    done <<EOF
+$staged
+EOF
+    if [ "$ledger_only" -eq 1 ]; then
+      echo "== awf pre-commit：仅暂存账本/状态文件，已拒绝纯账本 commit（DEV-366）==" >&2
+      echo "   一任务一个有意义 commit：代码/测试/文档与账本一起提交；awf merge 会把归档/status 折入 merge commit。" >&2
+      echo "   确需单独保存账本：AWF_ALLOW_LEDGER_COMMIT=1 git commit ...（或 git commit --no-verify）" >&2
+      exit 1
+    fi
+  fi
+fi
+
+exit 0

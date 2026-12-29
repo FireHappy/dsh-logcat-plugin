@@ -93,7 +93,7 @@
 
 唯一主路径：`tasks/<type>/todo/<ID>.md -> current/<ID>.md -> done/<ID>.md`（每任务一个文件，DEV-127）。
 
-规则：1. 禁止跳过 `current/`（状态与目录一致；移动文件同步改 `| 状态 |`）；2. 一个任务块只能有一个 Owner；3. 并行多个任务文件可同时存在，同一任务不能多人修改；4. 子流程必须保留来源任务；5. 完成时由 `awf status` 刷新 `tasks/status.md`；6. 归档前必须通过 `./agent-workflow/check_workflow.sh`；7. 新任务号一律 `awf task-id <type>`（锁与计数在 git common dir，扫描所有 worktree/分支/主账本，禁手数最大号 +1），`awf check`/`awf validate` 检重号。
+规则：验收/完成后必须归档（Worker 目标项目任务与 Manager 锚点都要归档：Manager 锚点由 awf-watchdog done 终态自动归档；目标项目任务由 `awf merge --task <ID>` 成功后自动 `awf done <ID>`（幂等；缺任务仅 warning 不阻断合入），无 merge 的任务（只读/docs 等）由 Worker 在收尾前 `awf done <ID>`；不得把已完成留在 `current/`；current 中状态 done 或带完成日期会被 `awf check` 拒绝）；1. 禁止跳过 `current/`（状态与目录一致；移动文件同步改 `| 状态 |`）；2. 一个任务块只能有一个 Owner；3. 并行多个任务文件可同时存在，同一任务不能多人修改；4. 子流程必须保留来源任务；5. 完成时由 `awf status` 刷新 `tasks/status.md`；6. 归档前必须通过 `./agent-workflow/check_workflow.sh`；7. 新任务号一律 `awf task-id <type>`（锁与计数在 git common dir，扫描所有 worktree/分支/主账本，禁手数最大号 +1），`awf check`/`awf validate` 检重号。
 
 ## 并行协作
 
@@ -106,26 +106,40 @@
 涉及仓库写入的任务默认**一任务一 worktree**：
 
 1. 在目标项目基于最新主分支建独立 worktree + 任务分支：`feat/<任务ID>-<slug>`（缺陷可 `fix/<任务ID>-<slug>`），路径 `<repo>.worktrees/<任务ID>` 或项目约定目录（仓库外，主树 `git status` 干净）；基线 kit 是 `dev`、多数项目 `main`，不要硬编码。
-2. 实现、验证（check/smoke/test）与独立复核都在 worktree 内完成；只本地 commit 到任务分支，**不 push**。
-3. **Worker 会话 cwd 保持目标项目主目录**，不把 worktree 注册成新项目/新工作区；任务包只写规则与基线（Manager 不预写目标项目任务号/路径/分支名），Worker 用 `awf task-id` 取号后自建 worktree/分支并在任务账本/回报给出实际路径。
-4. **验证 + 独立复核 PASS 后自动合入，无需老板 / Manager 再次确认**：用 `awf merge <分支> --task <ID> --worktree <path> --json` 串行合入 —— merge 锁 → 普通 `git merge --no-ff` → 轻量 `awf check` → 清理 worktree 与临时分支；check 失败自动回滚（`--gate` 仅兼容解析）。**禁止多会话并发改主分支指针**。
+2. 实现、验证（check/smoke/test）与独立复核都在 worktree 内完成；只本地 commit 到任务分支，**不 push**；按下方「提交策略」收敛为一个有意义 commit。
+3. **Worker 会话 cwd 保持目标项目主目录**，不把 worktree 注册成新项目/新工作区；上述默认规则由技能/契约覆盖，Manager 任务包极简模板（目标项目 / 目标 / 任务；不分析目标项目、不写 scope/验收清单，不重复抄写默认规则，不预写目标项目任务号/路径/分支名），Worker 用 `awf task-id` 取号后自建 worktree/分支并在任务账本/回报给出实际路径。
+4. **验证 + 独立复核 PASS 后自动合入，无需老板 / Manager 再次确认**：用 `awf merge <分支> --task <ID> --worktree <path> --json` 串行合入 —— merge 锁 → 普通 `git merge --no-ff` → 自动 `awf done <ID>` 归档目标任务（已 done 幂等；缺任务仅 warning 不阻断）→ 轻量 `awf check` → 清理 worktree 与临时分支；check 失败自动回滚（`--gate` 仅兼容解析）。**禁止多会话并发改主分支指针**。无 merge 的任务（只读/docs 等）由 Worker 在收尾前 `awf done <ID>`。
 5. 例外：纯查询 / 只读、不涉及仓库写入的任务不建 worktree。
 
-> 任务路由先判目标仓库：目标仓库 == 当前工作区时，小任务单会话、可并行拆分才用团队（`team-flow/SKILL.md`）；目标仓库 ≠ 当前工作区时由 `agent-dispatch` 技能派到目标项目自己的会话（无 Worker 时一次性 CLI），**团队不承载跨仓库任务**。本模板不绑定具体 harness。
+> 任务路由先判目标仓库：目标仓库 == 当前工作区时，小任务单会话直接完成；目标仓库 ≠ 当前工作区时由 `agent-dispatch` 技能派到目标项目自己的会话（无 Worker 时一次性 CLI）。本模板不绑定具体 harness。
+
+### 提交策略（DEV-366）
+
+> 提交/合入前按 `~/.agents/skills/git-workflow/SKILL.md` 的检查清单、message 规范与冲突/并发规则执行。
+
+- **一任务一个有意义 commit**：代码 + 必要测试/文档 + 任务账本；`awf log` / `awf verify` / 状态推进等账本变动用 `git commit --amend` 收进同一个 commit，不每步 commit、不纯账本刷屏。commit message 用 `<type>(<任务ID>): <目的>`，正文写验证结果。
+- **账本/状态不单独 commit**：`agent-workflow/tasks/**`、`agent-workflow/memory/cache/**` 不能单独成为 commit（可与代码/测试/文档同 commit）；`awf install-hooks` 的 pre-commit 在 `check_workflow.sh` 通过后会拒绝 ledger-only 暂存，显式例外 `AWF_ALLOW_LEDGER_COMMIT=1` 或 `--no-verify`。存量项目先 `awf upgrade` 刷新模板再 `awf install-hooks`。
+- **合入折叠**：`awf merge --task <ID>` 把自动 `awf done <ID>` 归档与 `awf status` 投影直接折入 merge commit（不再追加 `chore: archive …` / `chore: regenerate workflow ledger`）。
 
 ## 角色与权限（worker_role，DEV-263）
 
 `project.yaml` 的 `worker_role: manager|worker|trigger`（未填 = worker）决定角色；当前角色职责/禁止项/需求上报唯一 owner 见 `~/.agents/skills/agent-workflow-scaffold/references/roles/<role>.md`。
 
-共享协议（`worker_role`、协调分级/升级门槛、`项目级 lead`、请求确认/需求上报卡、Trigger 提案、权限校验）见 `~/.agents/skills/agent-workflow-scaffold/references/role-protocol.md`；正常完成靠 awf-peer 自动终态卡（不手写回执），仅阻塞/需确认用固定标题「⚙️ AWF 工作流 · 请求确认 ！」短卡；`awf-peer send` 按发起方角色强制门禁（非 manager 拒绝派发，Worker/Trigger 仅可用 `--report` 向 Manager 项目回报，细节见 `agent-dispatch/SKILL.md`）。
+共享协议（`worker_role`、协调分级/升级门槛、`项目级 lead`、请求确认/需求上报卡、Trigger 提案、权限校验）见 `~/.agents/skills/agent-workflow-scaffold/references/role-protocol.md`；正常完成靠 awf-watchdog 自动终态通知（默认 actionable 下所有终态只落本地 inbox 可拉取、不注入会话；唯一默认推送=needs_decision 请求确认/需求上报；`--notify all` 才推送六态终态卡；不手写回执），仅阻塞/需确认用固定标题「⚙️ AWF 工作流 · 请求确认 ！」短卡；**完成前自评**：Worker 完成前按角色卡判断是否需确认（普通实现无未决风险 → 正常完成；属需确认情景 → 同一固定标题短卡、`[待确认]` 前缀，确认前不收尾、不归档；程序守卫（DEV-354）：未 ack 的 `[待确认]` 卡期间 awf-watchdog 不自动置 done / 不发终态卡 / 不自动归档锚点（`blocked` + `pending_confirm`），ack 后恢复）；`awf-watchdog send` 按发起方角色强制门禁（非 manager 拒绝派发，Worker/Trigger 仅可用 `--report` 向 Manager 项目回报，细节见 `agent-dispatch/SKILL.md`）。
+
+### 自动通知过滤与状态查询（DEV-115）
+
+- 自动通知（DEV-115 / DEV-145）：awf-watchdog 默认不向会话注入任何终态通知（done/error/等待超时/取消/取代/过期只落本地 inbox/可拉取；`--notify all` 才显式推送六态终态卡；唯一默认推送=请求确认/需求上报 needs_decision，目标 busy 时不打断、落 inbox）；Agent Bridge 继续过滤旧消息/历史中的非行动通知兜底（`任务完成 ✅`/`已取消 🚫`/`已被取代 ♻️`/`已过期 ⌛`）；唯一默认推送=请求确认/需求上报 needs_decision（busy 时落 inbox）；`任务失败 ❌`/`等待超时 ⏳` 默认只落 inbox。**没收到完成卡 ≠ 任务仍在运行/未完成**；状态主动查 `awf-watchdog status <task_id> --json`、`awf-watchdog inbox --json`/`--digest`（含摘要/`result_path`/ack）、`awf overview`、目标项目/Manager 账本 `agent-workflow/tasks/*/{current,done}/`（事实源）、WorkerOffice/任务 JSON。
+- 任务完成后需要自动验收/继续下一步/汇报：派发显式 `--notify all`；默认 `actionable` 所有终态落 inbox 不注入会话；`--notify none` 不发终态消息（`reply.state=skipped`，仍归档/记录）。详见 `workflow-contract.md`。
 
 ## 跨项目派发
 
-目标在另一个仓库时先过四道前置门：1. 目标有完整 `agent-workflow/` 与 `AGENTS.md`；2. 目标已登记为当前 harness 工作区；3. 目标无未提交改动/其他 active 任务；4. 工作区可创建会话。全过时优先在目标工作区会话执行；详细流程见 `agent-dispatch/SKILL.md`。用 `~/.agents/skills/agent-dispatch/scripts/awf-peer list --project <目标目录>` 找 Worker 会话，再 `send --worker <名称>`；无常驻 Worker 时用同目录 `claude-run` / `codex-run -C <目标目录>` 一次性执行。跨仓库写入一律经派发完成，团队不承载跨仓库任务。
+目标在另一个仓库时先过四道前置门：1. 目标有完整 `agent-workflow/` 与 `AGENTS.md`；2. 目标已登记为当前 harness 工作区；3. 目标无未提交改动/其他 active 任务；4. 工作区可创建会话。全过时优先在目标工作区会话执行；详细流程见 `agent-dispatch/SKILL.md`。用 `~/.agents/skills/agent-dispatch/scripts/awf-watchdog list --project <目标目录>` 找 Worker 会话，再 `send --worker <名称>`；无常驻 Worker 时用同目录 `claude-run` / `codex-run -C <目标目录>` 一次性执行。跨仓库写入一律经派发完成。
 
 ## 生成与校验
 
 ```sh
+~/.agents/skills/agent-workflow-scaffold/bin/awf done <ID>    # 完成归档（状态 done + 完成日期 + done/ + status）
 ~/.agents/skills/agent-workflow-scaffold/bin/awf status       # 从 tasks/ 生成 status.md
 ~/.agents/skills/agent-workflow-scaffold/bin/awf check        # 校验框架、入口新鲜度、任务字段/重号、复核轻量提示
 ~/.agents/skills/agent-workflow-scaffold/bin/awf verify [<ID>] # 执行校验并落 Verification 记录（PASS 退出 0）
@@ -144,7 +158,7 @@
 
 ## 安全边界
 
-1. 归档后提交一次本地 commit，**不自动 push**；写任务的 worktree 分支按「工作树隔离」在验证 + 独立复核 PASS 后自动合入主分支（无需二次确认），其余合并由用户明确触发。
+1. 按「提交策略」以**一个有意义的本地 commit** 收尾（账本 amend 进去），**不自动 push**；写任务的 worktree 分支按「工作树隔离」在验证 + 独立复核 PASS 后自动合入主分支（无需二次确认；`awf merge --task <ID>` 成功后自动 `awf done <ID>`，归档/`awf status` 折入 merge commit），其余合并由用户明确触发。无 merge 的任务（只读/docs 等）由 Worker 收尾前 `awf done <ID>`；Manager 锚点由 awf-watchdog done 终态自动归档；不得把已完成留在 `current/`。
 2. 严重回归先记录影响范围并停下，与用户确认回滚/修复策略。
 3. 未知字段/协议/外部依赖必须查证，查不到标记阻塞并询问。
 4. 验证命令不可用必须显式记录（环境缺失、设备不可用、权限不足）。
