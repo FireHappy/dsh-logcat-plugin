@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- 刷新时 adb server 异常态自愈加强（DEV-033）：重启后重试 `adb connect` 仍失败（真机偶发重启后第一次仍 `No route to host`）不再只试一轮——循环「SIGKILL 5037 监听 → `adb start-server` → 复验 → 对仍失败的 TCP 设备重试 `adb connect`」最多 3 轮（轮间等 500ms），直到设备连接恢复；3 轮仍失败才如实返回 `connected[].ok:false`（`adbRestarted:true`）。原 DEV-030 单轮逻辑保留（`adb devices` 挂了仍先走探针超时路径）。
 - 刷新时自愈 adb server 异常态（DEV-030）：`adb connect` 失败但纯 TCP 探针显示设备 `host:port` 仍可达（`adb devices` 仍正常回包 → DEV-014 的 3 秒探针看不出来），自动 `SIGKILL` 5037 的 adb 监听 → `adb start-server` → 重试一次 `adb connect` 并重置 logcat 流（响应 `adbRestarted:true`，toast「adb server 异常，已自动重启并刷新 logcat」）；TCP 不可达（设备真掉线）时不重启 adb server。
 
 ### Added

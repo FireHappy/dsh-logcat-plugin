@@ -157,6 +157,7 @@ function createFakeCore(options = {}) {
     adbServerHung = false,
     adbListenerPid = 4242,
     adbConnectBroken = false,
+    adbConnectHealAfterRestarts = 0,
     adbMissing = false,
   } = options
 
@@ -168,6 +169,9 @@ function createFakeCore(options = {}) {
   // DEV-030：adb server 异常态场景。`adb devices` 正常回包，但 `adb connect` 对
   // TCP 可达的设备立即回 No route to host，直到重启（start-server）后才恢复。
   let adbConnectBrokenNow = adbConnectBroken
+  // DEV-033：前 N 次 start-server 之后 connect 仍失败，第 N+1 次重启后才恢复
+  // （N=0 同 DEV-030：一次重启即恢复）。
+  let adbStartServerCount = 0
 
   const spawn = (command, args = []) => {
     invocations.push([command, ...args])
@@ -238,7 +242,8 @@ function createFakeCore(options = {}) {
       if (command === 'adb' && sub === 'start-server') {
         setImmediate(() => {
           adbServerRecovered = true
-          adbConnectBrokenNow = false
+          adbStartServerCount += 1
+          if (adbStartServerCount > adbConnectHealAfterRestarts) adbConnectBrokenNow = false
           child.stdout.end('* daemon started successfully\n')
           child.emit('close', 0, null)
         })
@@ -1307,6 +1312,108 @@ try {
           fake.invocations.some(([command, sub]) => command === 'adb' && sub === 'start-server'),
           '应执行 adb start-server',
         )
+      },
+    )
+  })
+
+  await checkAsync('POST /remote/logcat/reset：重启 1 次后 connect 仍失败 → 继续「清理 → 重启 → 重连」，第 3 轮恢复成功', async () => {
+    // 真机现象：重启后第一次 connect 仍立即 No route to host；DEV-033 要求最多 3 轮。
+    const stubbornCore = createFakeCore({
+      devices: [],
+      adbConnectBroken: true,
+      adbConnectHealAfterRestarts: 2,
+    })
+    const kills = []
+    const sleeps = []
+    await withScenario(
+      {
+        fakeCore: stubbornCore,
+        adbServer: {
+          tcpProbeImpl: async (address) => address === SERIAL,
+          killImpl: (pid, signal) => {
+            kills.push([pid, signal])
+          },
+          sleepImpl: async (ms) => {
+            sleeps.push(ms)
+          },
+        },
+      },
+      async ({ port: scenarioPort, fake }) => {
+        const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+          method: 'POST',
+          body: { serial: SERIAL },
+        })
+        assert.equal(response.status, 200)
+        const body = JSON.parse(response.body)
+        assert.equal(body.ok, true)
+        assert.equal(body.adbRestarted, true)
+        assert.equal(body.connected.length, 1)
+        assert.equal(body.connected[0].ok, true, '第 3 轮重连应成功')
+        assert.notEqual(body.connected[0].skipped, true, '重试成功后不应带 skipped')
+        const connects = fake.invocations.filter(
+          ([command, sub]) => command === 'adb' && sub === 'connect',
+        )
+        const starts = fake.invocations.filter(
+          ([command, sub]) => command === 'adb' && sub === 'start-server',
+        )
+        assert.equal(connects.length, 4, '首连失败 + 3 轮重试 = 4 次 adb connect')
+        assert.equal(starts.length, 3, '应重启 adb server 3 次（每轮一次）')
+        assert.deepEqual(
+          kills,
+          [
+            [4242, 'SIGKILL'],
+            [4242, 'SIGKILL'],
+            [4242, 'SIGKILL'],
+          ],
+          '每轮都应 SIGKILL 旧 adb server 监听',
+        )
+        // sleepImpl 同时承接 recoverAdbServer 的 150ms 稳定等待，这里只看轮间等待。
+        assert.deepEqual(
+          sleeps.filter((ms) => ms === 500),
+          [500, 500],
+          '轮间应等待 ADB_HEAL_RETRY_DELAY_MS（最后一轮后不等）',
+        )
+      },
+    )
+  })
+
+  await checkAsync('POST /remote/logcat/reset：3 轮重启后 connect 仍失败 → 停止重试并如实返回 ok:false（不会无限循环）', async () => {
+    const deadCore = createFakeCore({
+      devices: [],
+      adbConnectBroken: true,
+      adbConnectHealAfterRestarts: 99,
+    })
+    const kills = []
+    await withScenario(
+      {
+        fakeCore: deadCore,
+        adbServer: {
+          tcpProbeImpl: async (address) => address === SERIAL,
+          killImpl: (pid, signal) => {
+            kills.push([pid, signal])
+          },
+          sleepImpl: async () => {},
+        },
+      },
+      async ({ port: scenarioPort, fake }) => {
+        const response = await httpRequest(scenarioPort, '/remote/logcat/reset', {
+          method: 'POST',
+          body: { serial: SERIAL },
+        })
+        assert.equal(response.status, 200)
+        const body = JSON.parse(response.body)
+        assert.equal(body.ok, true)
+        assert.equal(body.adbRestarted, true)
+        assert.equal(body.connected[0].ok, false, '3 轮后仍失败应如实返回 ok:false')
+        const connects = fake.invocations.filter(
+          ([command, sub]) => command === 'adb' && sub === 'connect',
+        )
+        const starts = fake.invocations.filter(
+          ([command, sub]) => command === 'adb' && sub === 'start-server',
+        )
+        assert.equal(connects.length, 4, '首连 + 3 轮重试')
+        assert.equal(starts.length, 3, '只应做 ADB_HEAL_MAX_ROUNDS 轮')
+        assert.equal(kills.length, 3)
       },
     )
   })
