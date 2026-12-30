@@ -172,6 +172,21 @@ npm run test:device
 - **S3 adb server 卡死**：`SIGSTOP` 5037 的 adb server → `adb devices` 无响应 → 刷新 → 3 秒探针超时 → `SIGKILL` 旧 server + `adb start-server` → `adbRestarted:true`、pid 变化 → 自动 connect → 继续收行；
 - **S4 异常态（模拟）**：本机起一个「TCP 可达但不是 adb」的监听端口 → `adb connect` 失败但 TCP 探针可达 → 刷新 → 判定 adb server 异常并重启（`adbRestarted:true`）→ 重试 connect 仍失败（符合预期）→ 恢复 station 后刷新 → 继续收行。
 
+## 发版
+
+- 正式版发布 = `npm publish`。npm 包由 `package.json` 的 `files` 白名单决定（实测 19 个文件：`lib/`、6 个运行时 JS、`crates/logcat-core`、`icon.svg`、`cordis.patch.yml`、`README.md`、`CHANGELOG.md`、`NOTICE`，以及 npm 自动带入的 `package.json` 与 `LICENSE`），不含 `agent-workflow/`、`docs/`、`assets/`、`test/` 等开发资料。
+- `git tag` 在 GitHub 上自动生成的 Source code zip 是 tag 所在 commit 的**全树**（无法裁剪）。要挂一份干净源码到 GitHub Release，用 `release:src` 按同一份白名单打 zip：
+
+```sh
+npm run release:src
+# → dist/dsh-logcat-plugin-<version>-src.zip（与 npm 包同一份 files 白名单，含预编译 logcat-core）
+
+gh release create vX.Y.Z dist/dsh-logcat-plugin-X.Y.Z-src.zip \
+  --title "vX.Y.Z" --notes-file <release notes.md>
+```
+
+`release:src` 用 `npm pack --dry-run --json` 取真实白名单、再用系统 `zip` 打包（macOS 自带）；`--out <path>` 可改输出路径，`--dry-run` 只列清单。正常发版顺序：`npm test` → bump `package.json` + `CHANGELOG.md` → commit + annotated tag → `git push origin main vX.Y.Z` → `npm publish --access public`（2FA 见 npm 的 Security Key 页）→ `gh release create … zip`。
+
 ## 已知问题 / 排障
 
 - **面板报 `[device_not_found]`**：Wi-Fi adb 掉线，`adb devices` 里没有该设备。点「重置」或等 15 秒自动重试（会先 `adb connect host:port`）；USB 设备检查线缆与 `adb devices`。

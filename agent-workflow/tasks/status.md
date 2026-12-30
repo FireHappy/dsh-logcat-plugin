@@ -18,6 +18,7 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
+| dev | DEV-035 | P2 | review | lead | 发版工具：`release:src` 生成白名单源码 zip 附件（GitHub Release assets）+ npm files 精简 |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -34,6 +35,7 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
+| dev | DEV-035 | P2 | review | lead | 发版工具：`release:src` 生成白名单源码 zip 附件（GitHub Release assets）+ npm files 精简 |
 
 ## 待处理
 
@@ -54,5 +56,5 @@
 | dev | DEV-024 | P2 | 修复审计垫片：seq 缺口误报（按行号语义校验）与「上限截断」console 刷屏 | 2026-12-22 |
 | dev | DEV-023 | P1 | 发版 v0.9.6：过滤历史 + 页签拖拽，更新 README 与截图（DSH 0.3.0-rc.4），同步 npm | 2026-12-22 |
 
-*最后更新：2026-12-29 17:32*
+*最后更新：2026-12-30 17:40*
 <!-- awf:status:end -->

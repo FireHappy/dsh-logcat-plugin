@@ -14,3 +14,4 @@
 | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
+| DEV-035 | P2 | review | lead | 发版工具：`release:src` 生成白名单源码 zip 附件（GitHub Release assets）+ npm files 精简 |

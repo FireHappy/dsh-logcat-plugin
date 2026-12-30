@@ -15,7 +15,12 @@
   "files": [
     "lib",
     "icon.svg",
-    "src",
+    "src/features/logcat/adb-server.js",
+    "src/features/logcat/connect.js",
+    "src/features/logcat/core.js",
+    "src/features/logcat/devices.js",
+    "src/features/logcat/protocol.js",
+    "src/features/logcat/stream.js",
     "crates/logcat-core/src",
     "crates/logcat-core/Cargo.toml",
     "crates/logcat-core/Cargo.lock",
@@ -52,6 +57,7 @@
     "build:core": "cargo build --release --manifest-path crates/logcat-core/Cargo.toml",
     "test": "node --test \"test/*.test.js\"",
     "test:device": "node test/real-device-sim.mjs",
+    "release:src": "node scripts/pack-release-source.mjs",
     "prepublishOnly": "npm test"
   },
   "dsh": {

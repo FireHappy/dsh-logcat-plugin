@@ -15,6 +15,7 @@
 
 ### Added
 
+- 发版工具 `npm run release:src`（DEV-035）：按 `package.json` 的 `files` 白名单（与 npm 包同一份清单）生成 `dist/dsh-logcat-plugin-<version>-src.zip`，可作 GitHub Release 的干净源码附件（tag 自动生成的 Source code zip 是 commit 全树）。npm 包的 `files` 同步收紧：去掉 `src` 整目录，只显式列出 `lib/index.js` 引用的 6 个运行时 JS，不再带 4 个 `.ts` 开发源文件。
 - 真机模拟测试套件 `test/real-device-sim.mjs`（`npm run test:device`，DEV-032）：用真机 + 真 adb server + 真 logcat-core 走插件真实 HTTP/WebSocket 路由，模拟「在线刷新 / 链路断 / adb server 卡死（SIGSTOP）/ adb server 异常态（TCP 可达但 connect 失败）」等场景并断言可观察结果（收行、adb server pid、设备状态、reset 响应）。
 
 ## [0.9.8] - 2026-12-28
