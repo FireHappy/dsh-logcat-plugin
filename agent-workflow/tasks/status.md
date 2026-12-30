@@ -18,6 +18,7 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
+| dev | DEV-036 | P1 | review | lead | 发版 v0.9.9：adb 自愈强化 + 真机模拟测试 + release:src 工具 |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -34,6 +35,7 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
+| dev | DEV-036 | P1 | review | lead | 发版 v0.9.9：adb 自愈强化 + 真机模拟测试 + release:src 工具 |
 
 ## 待处理
 
@@ -54,5 +56,5 @@
 | dev | DEV-025 | P1 | 发版 v0.9.7：审计垫片 seq 缺口误报 + truncate console 刷屏修复，同步 npm | 2026-12-28 |
 | dev | DEV-024 | P2 | 修复审计垫片：seq 缺口误报（按行号语义校验）与「上限截断」console 刷屏 | 2026-12-22 |
 
-*最后更新：2026-12-30 17:45*
+*最后更新：2026-12-30 17:49*
 <!-- awf:status:end -->
