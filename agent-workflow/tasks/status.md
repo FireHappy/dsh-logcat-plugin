@@ -18,7 +18,6 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
-| dev | DEV-036 | P1 | review | lead | 发版 v0.9.9：adb 自愈强化 + 真机模拟测试 + release:src 工具 |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
 
 ## 等人拍板
@@ -35,7 +34,6 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
-| dev | DEV-036 | P1 | review | lead | 发版 v0.9.9：adb 自愈强化 + 真机模拟测试 + release:src 工具 |
 
 ## 待处理
 
@@ -47,6 +45,7 @@
 
 | 工作流 | 任务ID | 优先级 | 描述 | 完成日期 |
 |--------|--------|--------|------|----------|
+| dev | DEV-036 | P1 | 发版 v0.9.9：adb 自愈强化 + 真机模拟测试 + release:src 工具 | 2026-12-30 |
 | dev | DEV-035 | P2 | 发版工具：`release:src` 生成白名单源码 zip 附件（GitHub Release assets）+ npm files 精简 | 2026-12-30 |
 | dev | DEV-033 | P1 | adb server 异常态自愈强化：循环「清理 → 重启 → 重连」直到把 adb 拉回来 | 2026-12-29 |
 | dev | DEV-032 | P1 | 真机模拟测试套件：模拟 adb 链路 / adb server 异常并真机验证 | 2026-12-29 |
@@ -54,7 +53,6 @@
 | dev | DEV-030 | P1 | 刷新时自愈 adb server 异常态：adb connect 失败但 TCP 可达 → 重启 adb server 并重试 connect | 2026-12-28 |
 | dev | DEV-029 | P1 | 发版 v0.9.8：发版 v0.9.7 漏 publish + DEV-026/027/028 渲染性能优化，同步 npm | 2026-12-28 |
 | dev | DEV-025 | P1 | 发版 v0.9.7：审计垫片 seq 缺口误报 + truncate console 刷屏修复，同步 npm | 2026-12-28 |
-| dev | DEV-024 | P2 | 修复审计垫片：seq 缺口误报（按行号语义校验）与「上限截断」console 刷屏 | 2026-12-22 |
 
-*最后更新：2026-12-30 17:54*
+*最后更新：2026-12-30 19:32*
 <!-- awf:status:end -->
