@@ -16,7 +16,7 @@ stack: node
 role: 
 
 # 校验命令（留空表示暂未配置）
-gate: ./agent-workflow/check_workflow.sh
+gate: awf check
 compile: 
 test: 
 
