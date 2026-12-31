@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * M1 通道 harness（零第三方依赖；服务端用插件自身的 ws，客户端用 node 内置字节级实现）。
+ * 通道 harness（零第三方依赖；服务端用插件自身的 ws，客户端用 node 内置字节级实现）。
  *
  * 做的事：
  *   1. 用 mock ctx（inject / effect / webServer / connection）加载 lib/index.js，断言插件
  *      声明 webServer + connection 注入、无 default 导出，并注册 health / devices /
- *      connect / clear / reset 五条 HTTP 路由与 stream 升级路由。
+ *      connect / clear / reset / file 六条 HTTP 路由与 stream 升级路由。
  *   2. 起真实 node:http 服务挂上插件 handler，用**假核**（模拟 logcat-core 的
  *      `devices` / `stream` 子命令）验证：
  *        - health JSON（version + streams）；
@@ -19,8 +19,8 @@
  *      时 Host 回环白名单；WS 与 HTTP 同一道门。
  *   4. teardown：dispose 注销路由、停流并杀核子进程。
  *
- * 假核让 harness 不依赖 adb、真设备或 Rust 构建；本机实测走真实核的冒烟命令见
- * docs/sidecar-contract.md / task-5 回执。
+ * 假核让 harness 不依赖 adb、真设备或 Rust 构建；真实核行为契约见
+ * docs/sidecar-contract.md。
  *
  * 用法：node test/m0-harness.mjs
  * 退出码：0 全 PASS；1 有 FAIL。
@@ -164,13 +164,13 @@ function createFakeCore(options = {}) {
   let streamKilled = false
   let streamChild = null
   const invocations = []
-  // DEV-014：adb server 卡死自愈场景。`adb devices` 挂起直到 start-server 后恢复。
+  // adb server 卡死自愈场景：`adb devices` 挂起直到 start-server 后恢复。
   let adbServerRecovered = !adbServerHung
-  // DEV-030：adb server 异常态场景。`adb devices` 正常回包，但 `adb connect` 对
+  // adb server 异常态场景：`adb devices` 正常回包，但 `adb connect` 对
   // TCP 可达的设备立即回 No route to host，直到重启（start-server）后才恢复。
   let adbConnectBrokenNow = adbConnectBroken
-  // DEV-033：前 N 次 start-server 之后 connect 仍失败，第 N+1 次重启后才恢复
-  // （N=0 同 DEV-030：一次重启即恢复）。
+  // 前 N 次 start-server 之后 connect 仍失败，第 N+1 次重启后才恢复
+  // （N=0：一次重启即恢复）。
   let adbStartServerCount = 0
 
   const spawn = (command, args = []) => {
@@ -195,7 +195,7 @@ function createFakeCore(options = {}) {
         })
         return child
       }
-      // ---- DEV-014：adb server 卡死自愈的假 adb ----
+      // ---- adb server 卡死自愈的假 adb ----
       if (command === 'adb' && sub === 'devices') {
         if (adbServerHung && !adbServerRecovered) return child // 永不回包：等探针超时
         setImmediate(() => {
@@ -1317,7 +1317,7 @@ try {
   })
 
   await checkAsync('POST /remote/logcat/reset：重启 1 次后 connect 仍失败 → 继续「清理 → 重启 → 重连」，第 3 轮恢复成功', async () => {
-    // 真机现象：重启后第一次 connect 仍立即 No route to host；DEV-033 要求最多 3 轮。
+    // 真机现象：重启后第一次 connect 仍立即 No route to host；自愈最多 3 轮。
     const stubbornCore = createFakeCore({
       devices: [],
       adbConnectBroken: true,

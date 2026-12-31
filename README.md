@@ -34,7 +34,7 @@
 - **会话头入口**：会话标题行右侧（`conversation.session.header.utilities`，与工作流插件按钮同一排）有一个 Logcat 猫图标按钮，点击直接打开/切到右侧栏的 Logcat 页签（点击复用已打开的页签）；Logcat 页签正在显示时按钮有淡灰选中背景（`rgba(255,255,255,0.10)`，与工作流按钮的 hover 淡灰观感一致），按钮与页签图标尺寸都按宿主字号缩放（根字号 16px 时 27×27 按钮、16px 图标）。
 - **过滤表达式**：裸词匹配 Tag/进程/消息/PID；支持 `tag:` `process:`（旧别名 `package:`/`app:`）`message:` `pid:` `level:`、`-` 排除、引号包空格；输入时自动补全。过滤词回车/失焦后记入**过滤历史**（去重、最近在前、上限 20），可按会话收藏、删除，下次聚焦过滤框直接列出来并显示当前日志的命中行数（99+ 封顶）；历史和收藏按 DSH 会话隔离持久化（`localStorage` 的 `dsh-logcat.filter-history.<sessionId>`），换会话不串。
 - **显示列**：Time / PID-TID / Tag / Process / Level / Message 可勾选，表头可开关；列头英文、配置随会话持久化。
-- **暂停 / 跟随 / 清空 / 刷新**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；刷新按钮在设备下拉框右侧，是「环形弧 + 播放三角」的图标（对齐 AS / JetBrains 的 Restart 动作，仅图标、tooltip 注明 `⌃⌘R`）：点击后先查一次 adb 设备状态（3 秒探针 `adb devices`：不回包或 daemon 级错误说明 **adb server 卡死**，会定位 5037 监听、确认是 `adb` 后 SIGKILL、`adb start-server` 再复验，然后照常刷新）——adb 在线就跳过 `adb connect`，只刷新 logcat（清空并从设备缓冲从头重读）；adb 掉线（`offline`/`unauthorized`/不在列表）才先 `adb connect` 再刷新；若 `adb connect` 失败但该 `host:port` 的 TCP 端口仍可连（纯 TCP 探针，说明设备网络在而 adb server 的 transport 状态坏了），再自动重启 adb server 并重试 `adb connect`——一轮（SIGKILL 5037 监听 → `adb start-server` → 复验 → 重连）仍不成会继续下一轮，最多 3 轮、轮间等 0.5 秒，直到把 adb 拉回来（USB 设备没有 adb connect 这一步，由 adb 重新枚举 + 15 秒自动重试恢复）。它也是唯一的刷新类按钮——原行 1 的「刷新设备列表」↻ 已移除（刷新内部会 `loadDevices()` 刷新设备列表；窗口回焦、流就绪、15 秒自动重试、IP 连接后也会自动刷新设备列表）。
+- **暂停 / 跟随 / 清空 / 刷新**：通过暂停按钮或空格切换暂停（点击日志内容不暂停）；后台照常收行、恢复时合并；跟随与滚动联动（翻离底停止、翻回底恢复）；刷新按钮在设备下拉框右侧，是「环形弧 + 播放三角」的图标（对齐 AS / JetBrains 的 Restart 动作，仅图标、tooltip 注明 `⌃⌘R`）：点击后先查一次 adb 设备状态（3 秒探针 `adb devices`：不回包或 daemon 级错误说明 **adb server 卡死**，会定位 5037 监听、确认是 `adb` 后 SIGKILL、`adb start-server` 再复验，然后照常刷新）——adb 在线就跳过 `adb connect`，只刷新 logcat（清空并从设备缓冲从头重读）；adb 掉线（`offline`/`unauthorized`/不在列表）才先 `adb connect` 再刷新；若 `adb connect` 失败但该 `host:port` 的 TCP 端口仍可连（纯 TCP 探针，说明设备网络在而 adb server 的 transport 状态坏了），再自动重启 adb server 并重试 `adb connect`——一轮（SIGKILL 5037 监听 → `adb start-server` → 复验 → 重连）仍不成会继续下一轮，最多 3 轮、轮间等 0.5 秒，直到把 adb 拉回来（USB 设备没有 adb connect 这一步，由 adb 重新枚举 + 15 秒自动重试恢复）。它也是唯一的刷新类按钮：刷新内部会 `loadDevices()` 刷新设备列表；窗口回焦、流就绪、15 秒自动重试、IP 连接后也会自动刷新设备列表。
 - **导入 / 导出**：工具栏上的两个图标。导出把当前过滤视图写成 `logcat-YYYYMMDD-HHmmss.log`（threadtime 文本 + `#` 头部）；导入 `.log` / `.txt` 会新开一个只读「阅读模式」标签（页签标题 = 文件名，标题前有书本图标标明阅读模式），不连接设备，仍可过滤、复制；导入的行同样进 raw 缓存（1 MiB 字节预算 + 10000 行上限，超出丢最早，导入提示会写明丢弃行数）。可解析本插件导出、Android Studio 导出（`YYYY-MM-DD HH:MM:SS.mmm  PID-TID  L  TAG  PROCESS  MSG`，带 Process 列）和 `logcat -v threadtime` 文本。只读标签的源文件路径随面板配置保存：刷新/重开面板时按路径重读源文件（不还原上次内容）；源文件不存在就不恢复这个只读标签（`GET /remote/logcat/file?path=<绝对路径>`，上限 64 MiB）。
 - **虚拟列表**：只渲染可视区；raw/view 缓存各按 1 MiB 字节预算淘汰最旧（另设 10000 行安全上限；阅读模式导入同样适用），横向滚动时列头同步。
 - **快捷键**（面板内，焦点在面板时生效）：
@@ -73,7 +73,7 @@
 ## 环境与版本
 
 - **系统：仅 macOS。** 目前只在 macOS 上开发与验证，Rust 日志核按 macOS 构建，未适配 Windows / Linux。
-- **DSH：DeepSeek Harness Desktop 0.3.0-rc.4。** 从 0.3.0-rc.2 开始开发，当前在 0.3.0-rc.4 上验证（用到它的右侧栏 slot、`connection.browserAuth` 与宿主文件路径桥）；其他版本未验证。
+- **DSH：DeepSeek Harness Desktop 0.3.0-rc.4。** 当前在 0.3.0-rc.4 上验证（用到它的右侧栏 slot、`connection.browserAuth` 与宿主文件路径桥）；其他版本未验证。
 - **右侧栏依赖 `dsh-better-sidebar`。** Logcat 页签通过 [DSH-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) 的 `betterSidebar.registerTab` 注册；**没装它时侧栏里看不到 Logcat**（DSH 原生的 `sidebar.right.pane.tab` 槽位在无 better-sidebar 时不渲染）。
 - **`adb`**：需要在 `PATH` 里（Android platform-tools，`adb devices` 可用）；插件不内置 adb。
 - **Rust 工具链（`cargo`）**：npm 包自带 macOS arm64 的预编译日志核（`crates/logcat-core/target/release/logcat-core`），装 npm 包不需要 Rust；只有从源码安装、或改了 `crates/logcat-core` 才需要本机 `cargo` 编译（`npm run build:core`）。
@@ -127,7 +127,7 @@ dsh plugin --profile <profile> add dsh-logcat-plugin
 - 每个页签的 `tab.lines` 是完整 raw 缓存，也是过滤与读取的唯一全量来源；上屏行是 raw 经级别/文本过滤后的投影，过滤结果另有一份 `createViewStore` 视图缓存（切页签即重置）。改过滤不会丢掉 raw。
 - raw 与阅读模式导入使用同一套口径：**1 MiB 字节预算 + 10000 行上限**，超出从最旧行丢弃（`trimLinesToBytes(truncateLines(lines))`）。
 - 虚拟列表只渲染可视窗口（`windowRange`），横向滚动时列头同步。
-- 与 Android Studio 的对标、序号/缺口审计、单源 store 等设计讨论与决策记录在 [`docs/log-cache-design.md`](docs/log-cache-design.md)。
+- 与 Android Studio 的对标、raw/view 双缓存、序号/缺口审计与后续可选方向见 [`docs/log-cache-design.md`](docs/log-cache-design.md)。
 
 ### 阅读模式与持久化
 
@@ -138,11 +138,10 @@ dsh plugin --profile <profile> add dsh-logcat-plugin
 
 ### 文档
 
-- [`docs/requirements.md`](docs/requirements.md) — 需求规格（功能需求、验收标准、里程碑）。
+- [`docs/requirements.md`](docs/requirements.md) — 需求规格（功能需求、可测标准、范围阶段）。
 - [`docs/sidecar-contract.md`](docs/sidecar-contract.md) — 宿主 ↔ 日志核 ↔ 面板契约（HTTP 路由、WS 帧、错误码）。
 - [`docs/log-cache-design.md`](docs/log-cache-design.md) — 日志缓存系统设计（AS 源码取证、取舍与决策）。
 - [`docs/data-source-decision.md`](docs/data-source-decision.md) — 数据源与宿主层安全模型决策记录。
-- [`docs/m0-spike-report.md`](docs/m0-spike-report.md) — M0 通道 spike 报告：插件注册 HTTP 路由 + WebSocket 升级。
 
 ## 构建与测试
 

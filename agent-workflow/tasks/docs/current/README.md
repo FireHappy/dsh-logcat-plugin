@@ -5,3 +5,4 @@
 | ID | 优先级 | 状态 | Owner | 标题 |
 |----|--------|------|-------|------|
 | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
+| DOCS-003 | P1 | review | lead | 文档统一整理：现行文档去任务号/日期流水 + 历史报告归档 |

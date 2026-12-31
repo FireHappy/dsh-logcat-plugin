@@ -1,4 +1,4 @@
-<!-- awf:begin v1 digest:c1eb66ea -->
+<!-- awf:begin v1 digest:a6ed2704 -->
 # dsh-logcat-plugin
 
 DSH 插件：Android Logcat 面板（Rust 日志核 + Node 宿主 + WebView 前端）
@@ -6,16 +6,17 @@ DSH 插件：Android Logcat 面板（Rust 日志核 + Node 宿主 + WebView 前�
 ## 开工顺序
 
 1. 读 `agent-workflow/tasks/status.md`，再读角色卡 `~/.agents/skills/agent-workflow-scaffold/references/roles/worker.md`（`worker_role: worker`，reports_to `manager`）。
-2. 第一次改文件 / 有副作用前执行 `awf route`（direct / light / full，判据见 `workflow-contract.md`「任务入口」）；开始前先读 `agent-workflow/memory/history/` 的过往结论（有 INDEX.md 先读索引）。
+2. 第一次改文件 / 有副作用前执行 `awf route`（direct / light / full，判据见 `agent-workflow-scaffold/SKILL.md`「任务入口」）；开始前先读 `agent-workflow/memory/history/` 的过往结论（有 INDEX.md 先读索引）。
 3. 按 harness 已注入的技能描述（whenToUse）加载匹配当前任务的技能：主流程技能选一个；涉及新增/修改文档时同时遵循 docs 技能规范，不要一次加载全部。
 4. 有自己名下 `active` / `verify` / `review` / `blocked` 的任务先恢复；否则从 `tasks/<type>/todo/` 认领到 `current/`，任务号用 `awf task-id <type>`。
 5. 收尾：验证 → 独立复核 PASS → `awf done <ID>` → `awf status` → `./agent-workflow/check_workflow.sh` → 本地 commit（一任务一个有意义 commit；不 push）。
 
 ## 唯一源（需要细节再读）
 
-- 生命周期 / 路由 / 工作树隔离（一任务一 worktree）/ 复核 / 合入 / 提交策略 / 通知 / 硬规则 → `~/.agents/skills/agent-workflow-scaffold/references/workflow-contract.md`
+- 任务入口 / 生命周期 / 状态通知 / 并行 / 硬规则 → `~/.agents/skills/agent-workflow-scaffold/SKILL.md`；工作树 / 合入串行化 / 提交策略 → `~/.agents/skills/dev/SKILL.md`；复核 → `~/.agents/skills/review/SKILL.md`
 - 角色、协调分级、升级门槛、项目级 lead、请求确认卡 → `references/role-protocol.md` + `references/roles/worker.md`
 - 派发 / 会话池 / 标题保护 / 终态卡 → `agent-dispatch/SKILL.md`
+- 工作流骨架说明与维护命令 → `agent-workflow/README.md`
 - 本文件不复述细则；冲突时以上述唯一源为准。
 
 ## 角色与回报
@@ -28,7 +29,7 @@ DSH 插件：Android Logcat 面板（Rust 日志核 + Node 宿主 + WebView 前�
 - `agent-workflow/project.yaml` 是唯一输入；改后运行 `~/.agents/skills/agent-workflow-scaffold/bin/awf bootstrap`（只刷新本文件 `awf:begin/end` 区块；区块外可自由编辑）。
 - 校验：`./agent-workflow/check_workflow.sh`；编译：`（未配置，见 agent-workflow/project.yaml）`；测试：`（未配置，见 agent-workflow/project.yaml）`（按改动范围选相关组，不默认全量；`test_full` 见 project.yaml）。
 - 并行：可并行单元 主工程(.)；共享写点（不得同时改）无；账本只由主线写。
-- 常用：`awf verify [<ID>]`、`awf overview [--json]`、`awf inbox`、`awf-watchdog inbox`（详见 contract「自动通知过滤与状态查询」）。
+- 常用：`awf verify [<ID>]`、`awf overview [--json]`、`awf inbox`（账本审批箱）、`awf-watchdog status <id> --json` / `awf-watchdog queue`（任务状态 / 统一消息队列）；详见 contract「自动通知过滤与状态查询」。
 
 ## 红线（细则见唯一源）
 

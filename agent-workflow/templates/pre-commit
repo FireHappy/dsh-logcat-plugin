@@ -1,9 +1,9 @@
 #!/bin/sh
-# awf pre-commit 钩子（DEV-117 日常门禁）
+# awf pre-commit 钩子（日常门禁）
 # 由 `awf install-hooks` 安装到 .git/hooks/pre-commit（模板源：kit templates/pre-commit，
 # 或项目 agent-workflow/templates/pre-commit，后者由 `awf upgrade` 复制）。
 # 行为：提交前自动运行 ./agent-workflow/check_workflow.sh；未通过即拒绝提交并给出中文提示。
-# DEV-366：一并拦截「纯账本/状态」commit（一任务一个有意义 commit）；awf merge 的
+# 一并拦截「纯账本/状态」commit（一任务一个有意义 commit）；awf merge 的
 # 归档/status 更新由 awf 折入 merge commit（--no-verify），不走本守卫。
 # 只检查、不改写任何文件、不 push；卸载：awf install-hooks --uninstall。
 set -u
@@ -23,7 +23,7 @@ if ! ./agent-workflow/check_workflow.sh >/dev/null 2>&1; then
   exit 1
 fi
 
-# DEV-366「一任务一个有意义 commit」：只有账本/状态自动生成物被暂存时拒绝提交。
+# 「一任务一个有意义 commit」：只有账本/状态自动生成物被暂存时拒绝提交。
 # 允许与代码/测试/文档同 commit（任务证据不丢）；确需单独保存账本时显式设
 # AWF_ALLOW_LEDGER_COMMIT=1 或 git commit --no-verify。
 if [ "${AWF_ALLOW_LEDGER_COMMIT:-0}" != "1" ]; then
@@ -40,7 +40,7 @@ if [ "${AWF_ALLOW_LEDGER_COMMIT:-0}" != "1" ]; then
 $staged
 EOF
     if [ "$ledger_only" -eq 1 ]; then
-      echo "== awf pre-commit：仅暂存账本/状态文件，已拒绝纯账本 commit（DEV-366）==" >&2
+      echo "== awf pre-commit：仅暂存账本/状态文件，已拒绝纯账本 commit==" >&2
       echo "   一任务一个有意义 commit：代码/测试/文档与账本一起提交；awf merge 会把归档/status 折入 merge commit。" >&2
       echo "   确需单独保存账本：AWF_ALLOW_LEDGER_COMMIT=1 git commit ...（或 git commit --no-verify）" >&2
       exit 1

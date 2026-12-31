@@ -19,6 +19,7 @@
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
 | docs | DOCS-001 | P1 | active | lead | Logcat 插件需求规格（对标 Android Studio Logcat） |
+| docs | DOCS-003 | P1 | review | lead | 文档统一整理：现行文档去任务号/日期流水 + 历史报告归档 |
 
 ## 等人拍板
 
@@ -34,6 +35,7 @@
 | dev | DEV-026 | P1 | verify | lead | logcat 渲染性能优化：暂停不 setState + 合帧 setTabs + 同设备单 WS |
 | dev | DEV-027 | P2 | verify | lead | 清空日志成功时不再弹「已清空日志」提示 |
 | dev | DEV-028 | P2 | verify | lead | 列头横滚同步不再每次更新都读 scrollWidth（syncHeaderScroll 强制布局热点） |
+| docs | DOCS-003 | P1 | review | lead | 文档统一整理：现行文档去任务号/日期流水 + 历史报告归档 |
 
 ## 待处理
 
@@ -54,5 +56,5 @@
 | dev | DEV-029 | P1 | 发版 v0.9.8：发版 v0.9.7 漏 publish + DEV-026/027/028 渲染性能优化，同步 npm | 2026-12-28 |
 | dev | DEV-025 | P1 | 发版 v0.9.7：审计垫片 seq 缺口误报 + truncate console 刷屏修复，同步 npm | 2026-12-28 |
 
-*最后更新：2026-12-30 19:32*
+*最后更新：2026-12-31 09:28*
 <!-- awf:status:end -->

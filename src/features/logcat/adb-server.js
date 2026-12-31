@@ -236,8 +236,8 @@ export const TCP_REACH_TIMEOUT_MS = 1_000
  * 用来区分两种「adb connect 失败」：
  * - 设备真的掉线（断电 / WiFi 关了）→ 端口连不上 → 不动 adb server；
  * - 设备 WiFi 还在、5555 端口仍可连，但 adb server 的 transport 状态坏了
- *   （2026-12-28 19:44 掉线后 `adb connect` 立即回 `No route to host`，而
- *   `adb devices` 还能正常回包）→ 说明是 adb server 异常态 → 重启它。
+ *   （掉线后 `adb connect` 立即回 `No route to host`，而 `adb devices` 还能正常回包）
+ *   → 说明是 adb server 异常态 → 重启它。
  *
  * @param {string} address 已规范化的 `host:port`
  * @param {{ timeoutMs?: number }} [options]

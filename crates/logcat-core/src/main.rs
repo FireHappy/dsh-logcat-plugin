@@ -29,7 +29,7 @@ use std::time::Duration;
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
 
-/// 当前契约版本里唯一的 streamId（宿主 M1 单流）。
+/// 当前契约版本里唯一的 streamId（宿主当前单流）。
 const STREAM_ID: &str = "s1";
 
 /// 当前 adb 子进程 pid：核被信号终止时先杀掉它，避免留下孤儿 `adb logcat`

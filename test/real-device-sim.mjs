@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 真机模拟测试套件（DEV-032）
+ * 真机模拟测试套件
  *
  * 与 m0-harness（假 spawn + 假 logcat-core）不同：这里用**真实 adb 命令、真实 adb server、
  * 真实设备（station3）、真实 logcat-core**，走插件自己的真实 HTTP / WebSocket 路由，

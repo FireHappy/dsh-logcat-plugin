@@ -1,8 +1,8 @@
 /**
  * adb server 卡死自愈：探针识别 + 定位/清理监听 → start-server → 复验。
  *
- * 场景来源：2026-12-17 15:43 adb server 卡在 USB 读线程 join 上，`adb devices`
- * 不返回，reset 只能一路超时（devices 15s + adb connect 4s）。
+ * 典型场景：adb server 卡在 USB 读线程 join 上，`adb devices` 不返回，
+ * reset 只能一路超时（devices 15s + adb connect 4s）。
  */
 
 import assert from 'node:assert/strict'
